@@ -94,7 +94,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <span ref="triggerRef" class="contents">
+  <span ref="triggerRef" class="inline-flex">
     <slot name="trigger" />
   </span>
   <Teleport to="body">

@@ -211,9 +211,16 @@ const statusText = computed(() => {
 </script>
 
 <template>
+  <!-- 半透明遮罩（沉浸模式时不显示） -->
   <div
-    class="fixed inset-0 z-[120] bg-[var(--bg-app)] anim-view overflow-y-auto"
+    v-if="!immersive"
+    class="fixed inset-0 z-[110] bg-black/20 backdrop-blur-[1px] anim-fade"
+    @click="close"
+  />
+  <div
+    class="fixed right-0 top-0 z-[120] h-full overflow-y-auto shadow-[var(--shadow-pop)] anim-drawer border-l border-[var(--border)] bg-[var(--bg-app)] w-full md:w-[56%] lg:w-[50%] xl:w-[46%]"
     :class="immersive ? 'noise-bg' : ''"
+    :style="immersive ? { width: '100%' } : undefined"
     @keydown="onKeydown"
     tabindex="-1"
   >

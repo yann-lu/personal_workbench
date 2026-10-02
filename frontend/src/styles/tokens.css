@@ -65,6 +65,14 @@
   --tag-purple-text: #6d28d9;
   --tag-purple-solid: #7c3aed;
   --tag-purple-dot: #8b5cf6;
+
+  /* 布局色彩层次 */
+  --bg-sidebar: #f2f1f8;
+  --bg-toolbar: #f7f7fb;
+  --bg-card: #ffffff;
+  --bg-inline: #f4f4f8;
+  --sidebar-tint: linear-gradient(180deg, #f3f2f9 0%, #efeef7 100%);
+  --control-border: rgba(79, 70, 229, 0.18);
 }
 
 /* ============ Theme: dark ============ */
@@ -131,6 +139,14 @@
   --tag-purple-text: #c4b5fd;
   --tag-purple-solid: #7c3aed;
   --tag-purple-dot: #8b5cf6;
+
+  /* 布局色彩层次 */
+  --bg-sidebar: #191920;
+  --bg-toolbar: #1b1b22;
+  --bg-card: #1e1e26;
+  --bg-inline: #23232c;
+  --sidebar-tint: linear-gradient(180deg, #1a1a22 0%, #16161d 100%);
+  --control-border: rgba(139, 128, 249, 0.28);
 }
 
 /* ============ Tailwind theme bridge ============ */

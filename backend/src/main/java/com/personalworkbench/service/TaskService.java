@@ -12,6 +12,8 @@ import com.personalworkbench.entity.Project;
 import com.personalworkbench.entity.Task;
 import com.personalworkbench.entity.TaskFieldValue;
 import com.personalworkbench.entity.View;
+import com.personalworkbench.entity.TaskContent;
+import com.personalworkbench.mapper.TaskContentMapper;
 import com.personalworkbench.mapper.FieldMapper;
 import com.personalworkbench.mapper.TaskFieldValueMapper;
 import com.personalworkbench.mapper.TaskMapper;
@@ -29,10 +31,12 @@ import java.time.temporal.TemporalAdjusters;
 import java.time.temporal.WeekFields;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -42,6 +46,7 @@ public class TaskService {
     private final TaskFieldValueMapper valueMapper;
     private final FieldMapper fieldMapper;
     private final ViewMapper viewMapper;
+    private final TaskContentMapper contentMapper;
     private final ProjectService projectService;
     private final FieldValueCodec codec;
     private final ObjectMapper objectMapper;
@@ -348,6 +353,13 @@ public class TaskService {
         Map<Long, List<TaskFieldValue>> valuesByTask = new HashMap<>();
         valueMapper.selectList(new QueryWrapper<TaskFieldValue>().in("task_id", taskIds))
                 .forEach(v -> valuesByTask.computeIfAbsent(v.getTaskId(), k -> new ArrayList<>()).add(v));
+        Set<Long> tasksWithContent = new HashSet<>(contentMapper.selectList(
+                new QueryWrapper<TaskContent>().in("task_id", taskIds)
+                        .isNotNull("markdown"))
+                .stream()
+                .filter(c -> c.getMarkdown() != null && !c.getMarkdown().isBlank())
+                .map(TaskContent::getTaskId)
+                .toList());
 
         List<Responses.TaskRowVO> rows = new ArrayList<>();
         for (Task task : tasks) {
@@ -364,7 +376,7 @@ public class TaskService {
                             codec.normalize(field, valueByField.get(field.getId())));
                 }
             }
-            rows.add(Responses.TaskRowVO.of(task, values));
+            rows.add(Responses.TaskRowVO.of(task, tasksWithContent.contains(task.getId()), values));
         }
         return rows;
     }

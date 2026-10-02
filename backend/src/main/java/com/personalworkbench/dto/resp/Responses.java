@@ -66,11 +66,13 @@ public final class Responses {
         private BigDecimal sort;
         private LocalDateTime createdAt;
         private LocalDateTime updatedAt;
+        private Boolean hasContent;
         private Map<String, Object> values;
 
-        public static TaskRowVO of(com.personalworkbench.entity.Task task, Map<String, Object> values) {
+        public static TaskRowVO of(com.personalworkbench.entity.Task task, boolean hasContent,
+                                   Map<String, Object> values) {
             return new TaskRowVO(task.getId(), task.getProjectId(), task.getTitle(), task.getSort(),
-                    task.getCreatedAt(), task.getUpdatedAt(), new LinkedHashMap<>(values));
+                    task.getCreatedAt(), task.getUpdatedAt(), hasContent, new LinkedHashMap<>(values));
         }
     }
 

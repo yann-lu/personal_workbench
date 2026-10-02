@@ -7,6 +7,7 @@ export interface Task {
   sort: number
   createdAt: string
   updatedAt: string
+  hasContent: boolean
   values: TaskValues
 }
 

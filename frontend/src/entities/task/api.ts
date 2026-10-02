@@ -17,6 +17,7 @@ interface RawTask {
   sort: number
   createdAt: string
   updatedAt: string
+  hasContent?: boolean
   values: TaskValues
 }
 
@@ -34,6 +35,7 @@ function normalizeTask(raw: RawTask): Task {
     sort: Number(raw.sort),
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
+    hasContent: raw.hasContent === true,
     values: raw.values ?? {},
   }
 }

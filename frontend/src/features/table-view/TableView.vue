@@ -8,6 +8,7 @@ import {
   ArrowUpDown,
   ChevronRight,
   EyeOff,
+  FileText,
   GripVertical,
   Plus,
 } from 'lucide-vue-next'
@@ -509,7 +510,10 @@ async function clearFilters() {
               v-else
               :style="{ height: `${rowHeight}px` }"
               class="group flex items-center border-b border-[var(--border)] transition-colors duration-[var(--dur-micro)]"
-              :class="selected.has(entry.task.id) ? 'bg-[var(--bg-selected)]' : 'hover:bg-[var(--bg-hover)]'"
+              :class="[
+                selected.has(entry.task.id) ? 'bg-[var(--bg-selected)]' : 'hover:bg-[var(--bg-hover)]',
+                entry.task.hasContent ? 'has-detail-row' : '',
+              ]"
               @click="selectRow(entry.task.id, $event, startIndex + i)"
               @dblclick="startEdit(entry.task, TITLE_ID)"
             >
@@ -549,11 +553,16 @@ async function clearFilters() {
                   />
                   <button
                     v-else
-                    class="truncate text-left text-[13px] text-[var(--text-strong)] w-full"
+                    class="flex w-full items-center gap-1.5 text-left text-[13px] text-[var(--text-strong)]"
                     :class="selected.has(entry.task.id) ? 'font-medium' : ''"
                     @click.stop="openTask(entry.task)"
                   >
-                    {{ entry.task.title }}
+                    <FileText
+                      v-if="entry.task.hasContent"
+                      :size="13"
+                      class="shrink-0 text-[var(--accent)]"
+                    />
+                    <span class="truncate">{{ entry.task.title }}</span>
                   </button>
                   <span
                     v-if="justSaved.has(`${entry.task.id}:${field.id}`)"
@@ -590,16 +599,27 @@ async function clearFilters() {
     </div>
 
     <!-- bottom new task row -->
-    <div class="shrink-0 border-t border-[var(--border)] bg-[var(--bg-surface)] px-2">
-      <div class="flex items-center h-10">
-        <Plus :size="15" class="ml-2 mr-2 text-[var(--text-muted)]" />
+    <div class="shrink-0 border-t border-[var(--border)] px-3 py-2" :style="{ background: 'var(--bg-toolbar)' }">
+      <div class="flex items-center gap-2">
+        <button
+          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[var(--accent)] text-white shadow-[0_2px_8px_rgba(79,70,229,0.35)] transition-transform active:scale-95"
+          @click="submitNew"
+        >
+          <Plus :size="16" />
+        </button>
         <input
           v-model="newTitle"
-          class="flex-1 bg-transparent text-[13px] placeholder:text-[var(--text-faint)]"
-          placeholder="新建任务，输入标题后回车…"
+          class="h-8 flex-1 rounded-[9px] border border-[var(--control-border)] bg-[var(--bg-surface)] px-3 text-[13px] outline-none transition-all placeholder:text-[var(--text-faint)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20"
+          placeholder="输入任务标题，回车立即创建（其余字段可稍后在行内补）"
           @keydown.enter="submitNew"
         />
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.has-detail-row {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+</style>

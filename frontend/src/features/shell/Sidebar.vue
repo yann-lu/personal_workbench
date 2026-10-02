@@ -111,8 +111,8 @@ function projectSwatch(project: Project): string {
 <template>
   <aside
     v-if="!mobile"
-    class="relative z-20 flex shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg-surface)] transition-[width] duration-[var(--dur-view)] ease-[var(--ease-view)]"
-    :style="{ width: collapsed ? '52px' : `${uiStore.sidebarWidth}px` }"
+    class="relative z-20 flex shrink-0 flex-col border-r border-[var(--border)] transition-[width] duration-[var(--dur-view)] ease-[var(--ease-view)]"
+    :style="{ width: collapsed ? '52px' : `${uiStore.sidebarWidth}px`, background: 'var(--sidebar-tint)' }"
   >
     <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-3" :class="collapsed ? 'items-center' : ''">
       <template v-if="!collapsed">
@@ -140,21 +140,17 @@ function projectSwatch(project: Project): string {
         class="group relative my-0.5"
       >
         <button
-          class="flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-[13px] transition-colors duration-[var(--dur-micro)]"
+          class="flex h-8 w-full items-center gap-2 rounded-[9px] px-2 text-[13px] transition-all duration-[var(--dur-micro)]"
           :class="[
             currentProjectId() === project.id
-              ? 'bg-[var(--bg-selected)] text-[var(--text-strong)] font-medium'
+              ? 'bg-[var(--accent)] text-white font-medium shadow-[0_2px_8px_rgba(79,70,229,0.35)]'
               : 'text-[var(--text)] hover:bg-[var(--bg-hover)]',
           ]"
           @click="openProject(project)"
         >
-          <span class="h-2 w-2 shrink-0 rounded-full" :style="{ background: projectSwatch(project) }" />
+          <span class="h-2 w-2 shrink-0 rounded-full" :style="{ background: currentProjectId() === project.id ? '#fff' : projectSwatch(project) }" />
           <span v-if="!collapsed" class="truncate flex-1 text-left">{{ project.name }}</span>
         </button>
-        <span
-          v-if="currentProjectId() === project.id"
-          class="absolute left-[-8px] top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-[var(--accent)]"
-        />
         <Dropdown
           v-if="!collapsed"
           :open="menuOpenId === project.id"

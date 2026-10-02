@@ -7,6 +7,7 @@ import {
   Eye,
   Filter,
   LayoutGrid,
+  ListFilter,
   Pencil,
   Plus,
   Rows3,
@@ -133,7 +134,7 @@ const sortCount = props.view.config.sorts.length
 </script>
 
 <template>
-  <div class="flex shrink-0 items-center gap-1 border-b border-[var(--border)] bg-[var(--bg-surface)] pl-2 pr-3 h-[44px] overflow-x-auto">
+  <div class="flex shrink-0 items-center gap-1.5 border-b border-[var(--border)] pl-2 pr-3 h-[46px] overflow-x-auto" :style="{ background: 'var(--bg-toolbar)' }">
     <!-- view tabs -->
     <div class="flex items-center gap-0.5">
       <button
@@ -190,10 +191,13 @@ const sortCount = props.view.config.sorts.length
       <Popover :open="panel === 'group'" width="280" @close="panel = null">
         <template #trigger>
           <button
-            class="flex h-7 items-center gap-1.5 rounded-[8px] px-2.5 text-[12.5px] transition-colors"
-            :class="view.config.groupBy ? 'text-[var(--accent)] bg-[var(--accent-soft)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'"
+            class="flex h-8 items-center gap-1.5 rounded-[9px] border px-3 text-[12.5px] transition-all duration-[var(--dur-micro)]"
+            :class="view.config.groupBy
+              ? 'border-[var(--accent)] bg-[var(--accent)] text-white shadow-[0_2px_8px_rgba(79,70,229,0.3)]'
+              : 'border-[var(--control-border)] bg-[var(--bg-surface)] text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]'"
             @click="panel = panel === 'group' ? null : 'group'"
           >
+            <ListFilter :size="13" />
             分组
           </button>
         </template>
@@ -203,12 +207,15 @@ const sortCount = props.view.config.sorts.length
       <Popover :open="panel === 'sort'" width="320" @close="panel = null">
         <template #trigger>
           <button
-            class="flex h-7 items-center gap-1 rounded-[8px] px-2.5 text-[12.5px] transition-colors"
-            :class="sortCount ? 'text-[var(--accent)] bg-[var(--accent-soft)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'"
+            class="flex h-8 items-center gap-1.5 rounded-[9px] border px-3 text-[12.5px] transition-all duration-[var(--dur-micro)]"
+            :class="sortCount
+              ? 'border-[var(--accent)] bg-[var(--accent)] text-white shadow-[0_2px_8px_rgba(79,70,229,0.3)]'
+              : 'border-[var(--control-border)] bg-[var(--bg-surface)] text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]'"
             @click="panel = panel === 'sort' ? null : 'sort'"
           >
+            <ArrowDownWideNarrow :size="13" />
             排序
-            <span v-if="sortCount" class="tnum">{{ sortCount }}</span>
+            <span v-if="sortCount" class="tnum flex h-4 min-w-4 items-center justify-center rounded-full bg-white/25 px-1 text-[11px]">{{ sortCount }}</span>
           </button>
         </template>
         <SortPanel :fields="fields" :view="view" @apply="persist" />
@@ -217,13 +224,15 @@ const sortCount = props.view.config.sorts.length
       <Popover :open="panel === 'filter'" width="360" @close="panel = null">
         <template #trigger>
           <button
-            class="flex h-7 items-center gap-1 rounded-[8px] px-2.5 text-[12.5px] transition-colors"
-            :class="filterCount ? 'text-[var(--accent)] bg-[var(--accent-soft)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'"
+            class="flex h-8 items-center gap-1.5 rounded-[9px] border px-3 text-[12.5px] transition-all duration-[var(--dur-micro)]"
+            :class="filterCount
+              ? 'border-[var(--accent)] bg-[var(--accent)] text-white shadow-[0_2px_8px_rgba(79,70,229,0.3)]'
+              : 'border-[var(--control-border)] bg-[var(--bg-surface)] text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]'"
             @click="panel = panel === 'filter' ? null : 'filter'"
           >
             <Filter :size="13" />
             筛选
-            <span v-if="filterCount" class="tnum">{{ filterCount }}</span>
+            <span v-if="filterCount" class="tnum flex h-4 min-w-4 items-center justify-center rounded-full bg-white/25 px-1 text-[11px]">{{ filterCount }}</span>
           </button>
         </template>
         <FilterPanel :fields="fields" :view="view" @apply="persist" />
@@ -232,7 +241,7 @@ const sortCount = props.view.config.sorts.length
       <Popover :open="panel === 'fields'" width="280" @close="panel = null">
         <template #trigger>
           <button
-            class="flex h-7 items-center gap-1.5 rounded-[8px] px-2.5 text-[12.5px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+            class="flex h-8 items-center gap-1.5 rounded-[9px] border border-[var(--control-border)] bg-[var(--bg-surface)] px-3 text-[12.5px] text-[var(--text)] transition-all duration-[var(--dur-micro)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]"
             @click="panel = panel === 'fields' ? null : 'fields'"
           >
             <Eye :size="13" />
@@ -248,10 +257,10 @@ const sortCount = props.view.config.sorts.length
     <Popover :open="densityOpen" width="160" placement="bottom-end" @close="densityOpen = false">
       <template #trigger>
         <button
-          class="flex h-7 items-center gap-1.5 rounded-[8px] px-2.5 text-[12.5px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+          class="flex h-8 items-center gap-1.5 rounded-[9px] border border-[var(--control-border)] bg-[var(--bg-surface)] px-3 text-[12.5px] text-[var(--text)] transition-all duration-[var(--dur-micro)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]"
           @click="densityOpen = true"
         >
-          <ArrowDownWideNarrow :size="14" />
+          <ArrowDownWideNarrow :size="13" />
           <span class="hidden lg:block">密度</span>
         </button>
       </template>

@@ -202,11 +202,28 @@ a {
   }
 }
 
+@keyframes drawer-in {
+  from {
+    opacity: 0.6;
+    transform: translateX(40px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 .anim-view {
   animation: fade-up var(--dur-view) var(--ease-view) both;
 }
 .anim-pop {
   animation: pop-in var(--dur-pop) var(--ease-out) both;
+}
+.anim-fade {
+  animation: fade-in var(--dur-pop) var(--ease-out) both;
+}
+.anim-drawer {
+  animation: drawer-in var(--dur-view) var(--ease-view) both;
 }
 
 /* noise texture for immersive mode */
