@@ -1,0 +1,302 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useMediaQuery } from '@vueuse/core'
+import type { Field, FieldOption, ViewConfig } from '@/shared/types'
+import type { Task } from '@/entities/task/types'
+import { useTaskStore } from '@/entities/task/store'
+import { useViewStore } from '@/entities/view/store'
+import { useToastStore } from '@/shared/ui/toast-store'
+import { cloneConfig } from '@/shared/lib/view-config'
+import { findOption, isEmptyValue } from '@/shared/lib/values'
+import EmptyState from '@/shared/ui/EmptyState.vue'
+import CellValue from '@/features/table-view/CellValue.vue'
+import { taskApi } from '@/entities/task/api'
+
+const props = defineProps<{
+  projectId: string
+  fields: Field[]
+  tasks: Task[]
+  view: { id: string }
+  config: ViewConfig
+}>()
+
+const router = useRouter()
+const taskStore = useTaskStore()
+const viewStore = useViewStore()
+const toastStore = useToastStore()
+const isMobile = useMediaQuery('(max-width: 767px)')
+
+const groupFieldId = computed(
+  () => props.config.board.groupFieldId ?? props.config.groupBy ?? null,
+)
+const groupField = computed<Field | null>(() =>
+  groupFieldId.value ? props.fields.find((f) => f.id === groupFieldId.value) ?? null : null,
+)
+
+interface Column {
+  key: string | null
+  name: string
+  option: FieldOption | null
+  tasks: Task[]
+}
+
+const columns = computed<Column[]>(() => {
+  if (!groupField.value || groupField.value.type !== 'select') return []
+  const cols: Column[] = groupField.value.options.map((option) => ({
+    key: option.id,
+    name: option.name,
+    option,
+    tasks: [],
+  }))
+  cols.push({ key: null, name: '未分组', option: null, tasks: [] })
+  for (const task of props.tasks) {
+    const v = task.values[groupField.value.id]
+    if (isEmptyValue(v)) {
+      cols[cols.length - 1].tasks.push(task)
+    } else {
+      const col = cols.find((c) => c.key === String(v))
+      if (col) col.tasks.push(task)
+      else cols[cols.length - 1].tasks.push(task)
+    }
+  }
+  for (const col of cols) {
+    col.tasks.sort((a, b) => a.sort - b.sort)
+  }
+  return cols
+})
+
+const cardFieldList = computed<Field[]>(() =>
+  props.config.board.cardFields
+    .map((id) => props.fields.find((f) => f.id === id))
+    .filter((f): f is Field => !!f),
+)
+
+/* group field chooser */
+const selectFieldOpen = ref(false)
+async function chooseGroupField(fieldId: string) {
+  selectFieldOpen.value = false
+  const next = cloneConfig(props.config)
+  next.board.groupFieldId = fieldId
+  if (!next.groupBy) next.groupBy = fieldId
+  if (next.board.cardFields.length === 0) {
+    next.board.cardFields = props.fields
+      .filter((f) => !(f.isBuiltin && f.name === 'title') && f.id !== fieldId)
+      .slice(0, 2)
+      .map((f) => f.id)
+  }
+  try {
+    await viewStore.saveConfig(props.view.id, next)
+  } catch {
+    toastStore.error('配置保存失败')
+  }
+}
+
+/* ---------- drag ---------- */
+interface DragState {
+  taskId: string
+  fromColumn: string | null
+  picked: boolean
+  x: number
+  y: number
+  targetColumn: string | null
+  afterTaskId: string | null
+  pressTimer: number
+}
+const drag = ref<DragState | null>(null)
+
+function onPointerDown(task: Task, columnKey: string | null, e: PointerEvent) {
+  if (e.button !== 0) return
+  const state: DragState = {
+    taskId: task.id,
+    fromColumn: columnKey,
+    picked: false,
+    x: e.clientX,
+    y: e.clientY,
+    targetColumn: columnKey,
+    afterTaskId: null,
+    pressTimer: window.setTimeout(() => {
+      state.picked = true
+    }, 120),
+  }
+  drag.value = state
+
+  function move(ev: PointerEvent) {
+    state.x = ev.clientX
+    state.y = ev.clientY
+    if (!state.picked) return
+    const elBelow = document
+      .elementFromPoint(ev.clientX, ev.clientY)
+      ?.closest('[data-column-key]') as HTMLElement | null
+    if (elBelow) {
+      state.targetColumn = elBelow.dataset.columnKey === '__null__' ? null : elBelow.dataset.columnKey!
+      const cardBelow = document
+        .elementFromPoint(ev.clientX, ev.clientY)
+        ?.closest('[data-task-id]') as HTMLElement | null
+      if (cardBelow && cardBelow.dataset.taskId !== task.id) {
+        state.afterTaskId = cardBelow.dataset.taskId!
+      } else {
+        state.afterTaskId = null
+      }
+    }
+  }
+  async function up() {
+    window.clearTimeout(state.pressTimer)
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', up)
+    if (state.picked) await finishDrag(state)
+    drag.value = null
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
+}
+
+async function finishDrag(state: DragState) {
+  const groupChanged = state.targetColumn !== state.fromColumn
+  const optimisticTask = taskStore.getTask(state.taskId)
+  const previousValue =
+    optimisticTask && groupField.value
+      ? optimisticTask.values[groupField.value.id]
+      : undefined
+  try {
+    if (groupChanged && groupField.value) {
+      await taskStore.setFieldValue(state.taskId, groupField.value.id, state.targetColumn)
+    }
+    await taskApi.move({
+      taskId: state.taskId,
+      projectId: props.projectId,
+      afterTaskId: state.afterTaskId,
+      groupFieldId: groupFieldId.value ?? undefined,
+      groupValue: state.targetColumn,
+    })
+    await taskStore.loadFor(props.projectId, props.view.id)
+  } catch {
+    if (optimisticTask && groupField.value) {
+      optimisticTask.values[groupField.value.id] = previousValue ?? null
+    }
+    toastStore.error('拖动失败，已回弹')
+  }
+}
+
+function dragCardStyle(): Record<string, string> {
+  return {
+    transform: 'scale(1.02) rotate(-1deg)',
+    boxShadow: 'var(--shadow-pop)',
+  }
+}
+
+function openTask(task: Task) {
+  router.push(`/p/${props.projectId}/task/${task.id}`)
+}
+
+const isDragCard = (id: string): boolean => drag.value?.taskId === id && drag.value.picked
+</script>
+
+<template>
+  <div class="h-full bg-[var(--bg-app)]">
+    <div v-if="!groupField" class="h-full">
+      <EmptyState
+        title="选择一个单选字段分列"
+        hint="看板按选项分列，例如「状态」：待办、进行中、已完成。"
+        cta="选择分组字段"
+        @action="selectFieldOpen = true"
+      />
+    </div>
+
+    <div
+      v-else
+      class="flex h-full gap-3 overflow-x-auto overflow-y-hidden p-3"
+      :class="isMobile ? 'snap-x' : ''"
+    >
+      <div
+        v-for="column in columns"
+        :key="column.key ?? '__null__'"
+        :data-column-key="column.key ?? '__null__'"
+        class="flex w-[272px] shrink-0 flex-col rounded-[14px] bg-[var(--bg-subtle)]"
+        :class="[
+          isMobile ? 'snap-start' : '',
+          drag?.picked && drag.targetColumn === column.key ? 'ring-2 ring-[var(--accent)]' : '',
+        ]"
+      >
+        <div class="flex items-center gap-2 px-3 py-2.5">
+          <span
+            v-if="column.option"
+            class="h-2 w-2 rounded-full"
+            :style="{ background: `var(--tag-${column.option.color}-dot)` }"
+          />
+          <span class="text-[13px] font-semibold text-[var(--text-strong)] flex-1">{{ column.name }}</span>
+          <span class="text-[12px] text-[var(--text-muted)] tnum">{{ column.tasks.length }}</span>
+        </div>
+
+        <div class="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-3">
+          <article
+            v-for="task in column.tasks"
+            :key="task.id"
+            :data-task-id="task.id"
+            class="rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] p-2.5 cursor-grab select-none transition-shadow"
+            :style="{ boxShadow: 'var(--shadow-soft)' }"
+            :class="[
+              isDragCard(task.id) ? 'opacity-25' : 'hover:shadow-[var(--shadow-pop)]',
+              drag?.picked && drag.afterTaskId === task.id && drag.targetColumn === column.key ? 'mt-9' : '',
+            ]"
+            @pointerdown="onPointerDown(task, column.key, $event)"
+            @click="!drag?.picked && openTask(task)"
+          >
+            <p class="mb-1.5 text-[13px] font-medium leading-snug text-[var(--text-strong)]">{{ task.title }}</p>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <CellValue
+                v-for="field in cardFieldList"
+                :key="field.id"
+                :field="field"
+                :value="task.values[field.id]"
+              />
+            </div>
+          </article>
+          <div
+            v-if="drag?.picked && drag.targetColumn === column.key && drag.afterTaskId === null"
+            class="h-9 rounded-[8px] border-2 border-dashed border-[var(--accent)] bg-[var(--accent-soft)]"
+          />
+          <p v-if="column.tasks.length === 0 && !(drag?.picked && drag.targetColumn === column.key)" class="py-6 text-center text-[12px] text-[var(--text-faint)]">
+            拖卡片到这里
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <Teleport to="body">
+    <div
+      v-if="drag?.picked && taskStore.getTask(drag.taskId)"
+      class="pointer-events-none fixed z-[180] w-[256px] rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] p-2.5"
+      :style="{
+        left: `${drag.x - 128}px`,
+        top: `${drag.y - 18}px`,
+        transform: 'scale(1.02) rotate(-1deg)',
+        boxShadow: 'var(--shadow-pop)',
+        transition: 'transform 160ms var(--ease-spring)',
+      }"
+    >
+      <p class="text-[13px] font-medium text-[var(--text-strong)]">{{ taskStore.getTask(drag.taskId)!.title }}</p>
+    </div>
+    <div
+      v-if="selectFieldOpen"
+      class="fixed inset-0 z-[120] flex items-center justify-center bg-black/30 p-4"
+      @click.self="selectFieldOpen = false"
+    >
+      <div class="w-[320px] rounded-[20px] bg-[var(--bg-surface)] p-2 shadow-[var(--shadow-pop)] anim-pop">
+        <p class="px-3 py-2 text-[13px] font-semibold">选择看板分组字段</p>
+        <button
+          v-for="field in fields.filter((f) => f.type === 'select')"
+          :key="field.id"
+          class="flex w-full items-center gap-2 rounded-[8px] px-3 h-9 text-[13px] hover:bg-[var(--bg-hover)]"
+          @click="chooseGroupField(field.id)"
+        >
+          {{ field.name }}
+        </button>
+        <p v-if="fields.every((f) => f.type !== 'select')" class="px-3 py-4 text-[12.5px] text-[var(--text-muted)]">
+          项目中还没有单选字段，需要先在字段管理里新建一个。
+        </p>
+      </div>
+    </div>
+  </Teleport>
+</template>

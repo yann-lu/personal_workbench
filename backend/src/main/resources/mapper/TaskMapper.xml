@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.personalworkbench.mapper.TaskMapper">
+
+    <resultMap id="taskResultMap" type="com.personalworkbench.entity.Task">
+        <id column="id" property="id"/>
+        <result column="project_id" property="projectId"/>
+        <result column="title" property="title"/>
+        <result column="sort" property="sort"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+        <result column="deleted" property="deleted"/>
+    </resultMap>
+
+    <sql id="conditionBody">
+        <choose>
+            <when test="c.exprType == 'STR_EQ'">${c.alias}.${c.column} = #{c.value}</when>
+            <when test="c.exprType == 'STR_NE'">${c.alias}.${c.column} != #{c.value}</when>
+            <when test="c.exprType == 'STR_CONTAINS'">${c.alias}.${c.column} LIKE CONCAT('%', #{c.value}, '%')</when>
+            <when test="c.exprType == 'STR_NOT_CONTAINS'">${c.alias}.${c.column} NOT LIKE CONCAT('%', #{c.value}, '%')</when>
+            <when test="c.exprType == 'STR_EMPTY'">
+                (${c.alias}.${c.column} IS NULL OR ${c.alias}.${c.column} = '')
+            </when>
+            <when test="c.exprType == 'OPT_EQ'">${c.alias}.${c.column} = #{c.value}</when>
+            <when test="c.exprType == 'OPT_NE'">${c.alias}.${c.column} != #{c.value}</when>
+            <when test="c.exprType == 'OPT_EMPTY'">
+                (${c.alias}.${c.column} IS NULL OR ${c.alias}.${c.column} = '')
+            </when>
+            <when test="c.exprType == 'MULTI_HAS'">FIND_IN_SET(#{c.value}, ${c.alias}.${c.column}) &gt; 0</when>
+            <when test="c.exprType == 'MULTI_HAS_ANY'">
+                <foreach collection="c.values" item="v" open="(" separator=" OR " close=")">
+                    FIND_IN_SET(#{v}, ${c.alias}.${c.column}) &gt; 0
+                </foreach>
+            </when>
+            <when test="c.exprType == 'MULTI_EMPTY'">
+                (${c.alias}.${c.column} IS NULL OR ${c.alias}.${c.column} = '')
+            </when>
+            <when test="c.exprType == 'IN'">
+                ${c.alias}.${c.column} IN
+                <foreach collection="c.values" item="v" open="(" separator="," close=")">#{v}</foreach>
+            </when>
+            <when test="c.exprType == 'NOT_IN'">
+                (${c.alias}.${c.column} IS NULL OR ${c.alias}.${c.column} NOT IN
+                <foreach collection="c.values" item="v" open="(" separator="," close=")">#{v}</foreach>)
+            </when>
+            <when test="c.exprType == 'NUM_EQ'">${c.alias}.${c.column} = #{c.value}</when>
+            <when test="c.exprType == 'NUM_GT'">${c.alias}.${c.column} &gt; #{c.value}</when>
+            <when test="c.exprType == 'NUM_LT'">${c.alias}.${c.column} &lt; #{c.value}</when>
+            <when test="c.exprType == 'NUM_EMPTY'">${c.alias}.${c.column} IS NULL</when>
+            <when test="c.exprType == 'DATE_EQ'">${c.alias}.${c.column} = #{c.value}</when>
+            <when test="c.exprType == 'DATE_GT'">${c.alias}.${c.column} &gt; #{c.value}</when>
+            <when test="c.exprType == 'DATE_LT'">${c.alias}.${c.column} &lt; #{c.value}</when>
+            <when test="c.exprType == 'DATE_BETWEEN'">
+                ${c.alias}.${c.column} &gt;= #{c.value} AND ${c.alias}.${c.column} &lt;= #{c.value2}
+            </when>
+            <when test="c.exprType == 'DATE_EMPTY'">${c.alias}.${c.column} IS NULL</when>
+            <otherwise>1 = 0</otherwise>
+        </choose>
+    </sql>
+
+    <select id="selectByViewQuery" resultMap="taskResultMap">
+        SELECT t.id, t.project_id, t.title, t.sort, t.created_at, t.updated_at, t.deleted
+        FROM `task` t
+        <if test="query.joins != null">
+            <foreach collection="query.joins" item="j">
+                LEFT JOIN task_field_value ${j.alias}
+                    ON ${j.alias}.task_id = t.id AND ${j.alias}.field_id = #{j.fieldId}
+            </foreach>
+        </if>
+        WHERE t.project_id = #{query.projectId}
+          AND t.deleted = 0
+        <if test="query.conds != null and query.conds.size() > 0">
+            AND
+            <choose>
+                <when test="query.conjunction == 'OR'">
+                    <foreach collection="query.conds" item="c" open="(" close=")" separator="OR">
+                        <include refid="conditionBody"/>
+                    </foreach>
+                </when>
+                <otherwise>
+                    <foreach collection="query.conds" item="c" open="(" close=")" separator="AND">
+                        <include refid="conditionBody"/>
+                    </foreach>
+                </otherwise>
+            </choose>
+        </if>
+        ORDER BY
+        <if test="query.sorts != null and query.sorts.size() > 0">
+            <foreach collection="query.sorts" item="s">
+                ${s.alias}.${s.column} ${s.dir},
+            </foreach>
+        </if>
+        t.sort ASC, t.id ASC
+    </select>
+</mapper>

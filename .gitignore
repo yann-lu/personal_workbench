@@ -1,0 +1,22 @@
+# macOS
+.DS_Store
+
+# Java / Maven
+backend/target/
+*.class
+
+# Node
+node_modules/
+frontend/dist/
+
+# 本地上传与日志
+uploads/
+*.log
+
+# 备份产物
+backup/
+
+# IDE
+.idea/
+.vscode/
+*.iml
