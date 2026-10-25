@@ -3,6 +3,7 @@ import { Plus, X, ArrowUp, ArrowDown } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import type { Field, View, ViewConfig } from '@/shared/types'
 import { cloneConfig } from '@/shared/lib/view-config'
+import { fieldLabel } from '@/entities/field/labels'
 
 const props = defineProps<{ fields: Field[]; view: View }>()
 const emit = defineEmits<{ apply: [config: ViewConfig] }>()
@@ -27,7 +28,12 @@ function toggleDir(index: number) {
   rule.dir = rule.dir === 'asc' ? 'desc' : 'asc'
   emitApply()
 }
-const fieldName = computed(() => (id: string) => props.fields.find((f) => f.id === id)?.name ?? id)
+const fieldName = computed(
+  () => (id: string) => {
+    const field = props.fields.find((f) => f.id === id)
+    return field ? fieldLabel(field) : id
+  },
+)
 </script>
 
 <template>
@@ -42,15 +48,15 @@ const fieldName = computed(() => (id: string) => props.fields.find((f) => f.id =
         <ArrowDown v-else :size="14" />
         {{ fieldName(rule.fieldId) }}
       </button>
-      <button class="rounded-[6px] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)]" @click="remove(i)">
+      <button class="rounded-[8px] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)]" @click="remove(i)">
         <X :size="14" />
       </button>
     </div>
     <div class="flex items-center gap-1.5 pt-1">
       <select v-model="selectedField" class="h-8 flex-1 rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-2 text-[13px]">
-        <option v-for="field in fields" :key="field.id" :value="field.id">{{ field.name }}</option>
+        <option v-for="field in fields" :key="field.id" :value="field.id">{{ fieldLabel(field) }}</option>
       </select>
-      <button class="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--accent)] text-white" @click="add">
+      <button class="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--accent)] text-[var(--accent-contrast)]" @click="add">
         <Plus :size="15" />
       </button>
     </div>

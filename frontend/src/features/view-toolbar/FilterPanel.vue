@@ -8,6 +8,7 @@ import type {
   ViewConfig,
 } from '@/shared/types'
 import { cloneConfig } from '@/shared/lib/view-config'
+import { fieldLabel } from '@/entities/field/labels'
 
 const props = defineProps<{ fields: Field[]; view: View }>()
 const emit = defineEmits<{ apply: [config: ViewConfig] }>()
@@ -66,7 +67,12 @@ function needsValue(op: FilterOp): boolean {
   return op !== 'isEmpty'
 }
 
-const fieldName = computed(() => (id: string) => props.fields.find((f) => f.id === id)?.name ?? id)
+const fieldName = computed(
+  () => (id: string) => {
+    const field = props.fields.find((f) => f.id === id)
+    return field ? fieldLabel(field) : id
+  },
+)
 </script>
 
 <template>
@@ -74,14 +80,14 @@ const fieldName = computed(() => (id: string) => props.fields.find((f) => f.id =
     <div class="flex items-center gap-1.5 px-1 pb-2">
       <p class="flex-1 text-[12px] text-[var(--text-muted)]">满足以下条件</p>
       <button
-        class="rounded-[6px] px-2 h-6 text-[12px] font-medium"
+        class="rounded-[8px] px-2 h-6 text-[12px] font-medium"
         :class="draft.filters.conjunction === 'and' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text-muted)]'"
         @click="draft.filters.conjunction = 'and'; emitApply()"
       >
         且 AND
       </button>
       <button
-        class="rounded-[6px] px-2 h-6 text-[12px] font-medium"
+        class="rounded-[8px] px-2 h-6 text-[12px] font-medium"
         :class="draft.filters.conjunction === 'or' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text-muted)]'"
         @click="draft.filters.conjunction = 'or'; emitApply()"
       >
@@ -96,7 +102,7 @@ const fieldName = computed(() => (id: string) => props.fields.find((f) => f.id =
           :value="cond.fieldId"
           @change="onFieldChange(i, ($event.target as HTMLSelectElement).value)"
         >
-          <option v-for="field in fields" :key="field.id" :value="field.id">{{ field.name }}</option>
+          <option v-for="field in fields" :key="field.id" :value="field.id">{{ fieldLabel(field) }}</option>
         </select>
         <select
           v-model="cond.op"
@@ -107,7 +113,7 @@ const fieldName = computed(() => (id: string) => props.fields.find((f) => f.id =
             {{ opLabels[op] }}
           </option>
         </select>
-        <button class="rounded-[6px] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--danger)]" @click="removeCondition(i)">
+        <button class="rounded-[8px] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--danger)]" @click="removeCondition(i)">
           <Trash2 :size="14" />
         </button>
       </div>

@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1280" />
+<title>方向 01 · 指挥舱 Command Deck</title>
+<style>
+  :root {
+    --app: #fbfbfc;
+    --surface: #ffffff;
+    --fill: #f3f4f6;
+    --fill-strong: #eceef1;
+    --line: #e5e6e9;
+    --line-strong: #d3d6db;
+    --ink: #101114;
+    --body: #2b2d31;
+    --muted: #6b7079;
+    --faint: #9a9fa8;
+    --action: #111214;
+    --blue-soft: #e8effd;
+    --blue-text: #2b53a8;
+    --red: #d33a32;
+    --amber: #b5750c;
+    --green: #188048;
+    --r: 6px;
+    --r-card: 8px;
+    --mono: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace;
+    --sans: Inter, -apple-system, 'PingFang SC', 'Helvetica Neue', ui-sans-serif, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1280px; height: 900px; }
+  body {
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--body);
+    background: var(--app);
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+
+  /* ── Top bar ── */
+  .topbar {
+    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 0 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 8px; width: 216px; }
+  .brand-mark {
+    width: 22px; height: 22px; border-radius: 6px;
+    background: var(--action); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .brand-name { font-size: 13px; font-weight: 600; color: var(--ink); letter-spacing: -0.01em; }
+  .cmd {
+    flex: 1; max-width: 420px;
+    height: 30px;
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 10px;
+    background: var(--fill);
+    border: 1px solid transparent;
+    border-radius: var(--r);
+    color: var(--faint);
+    font-size: 12.5px;
+  }
+  .cmd:hover { border-color: var(--line-strong); }
+  .cmd kbd {
+    margin-left: auto;
+    font-family: var(--mono); font-size: 10.5px;
+    color: var(--muted);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 1px 5px;
+  }
+  .top-right { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .icon-btn {
+    width: 30px; height: 30px; border-radius: var(--r);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--muted); position: relative;
+  }
+  .icon-btn:hover { background: var(--fill); color: var(--body); }
+  .dot-red { position: absolute; top: 6px; right: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--red); border: 1.5px solid var(--surface); }
+  .top-sep { width: 1px; height: 20px; background: var(--line); margin: 0 6px; }
+  .avatar {
+    width: 26px; height: 26px; border-radius: 50%;
+    background: var(--action); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 600;
+  }
+
+  .layout { display: flex; height: 852px; }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    width: 232px; flex-shrink: 0;
+    background: var(--surface);
+    border-right: 1px solid var(--line);
+    padding: 12px 10px;
+    display: flex; flex-direction: column;
+  }
+  .nav-label {
+    font-size: 11px; font-weight: 600; color: var(--faint);
+    padding: 0 8px; margin: 6px 0 4px; letter-spacing: 0.04em;
+  }
+  .nav-row {
+    height: 30px; display: flex; align-items: center; gap: 8px;
+    padding: 0 8px; border-radius: var(--r);
+    color: var(--body); font-size: 13px;
+    width: 100%; text-align: left;
+  }
+  .nav-row:hover { background: var(--fill); }
+  .nav-row.active { background: var(--fill-strong); color: var(--ink); font-weight: 550; }
+  .nav-row svg { color: var(--muted); flex-shrink: 0; }
+  .nav-row.active svg { color: var(--ink); }
+  .nav-row .badge {
+    margin-left: auto; font-size: 11px; color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .nav-row.active .badge { color: var(--ink); }
+  .nav-sep { height: 1px; background: var(--line); margin: 10px 4px; }
+  .proj-row {
+    height: 28px; display: flex; align-items: center; gap: 8px;
+    padding: 0 8px; border-radius: var(--r); width: 100%;
+    font-size: 12.5px; color: var(--body); text-align: left;
+  }
+  .proj-row:hover { background: var(--fill); }
+  .proj-row .pdot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .proj-row .pname { flex: 1; text-align: left; }
+  .proj-row .pcount { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .label-row { display: flex; align-items: center; padding: 0 4px; margin: 4px 0 2px; }
+  .label-row .plus { margin-left: auto; width: 20px; height: 20px; border-radius: 4px; color: var(--faint); display:flex; align-items:center; justify-content:center; }
+  .label-row .plus:hover { background: var(--fill); color: var(--body); }
+  .sidebar-spacer { flex: 1; }
+  .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); margin-left: auto; }
+
+  /* ── Main ── */
+  .main { flex: 1; min-width: 0; padding: 20px 24px 24px; display: flex; flex-direction: column; }
+  .main-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 16px; }
+  .main-head h1 { font-size: 20px; font-weight: 600; color: var(--ink); letter-spacing: -0.015em; }
+  .main-head .date { font-size: 12px; color: var(--muted); }
+  .head-actions { margin-left: auto; display: flex; gap: 6px; }
+  .ghost-btn {
+    height: 28px; padding: 0 10px; border-radius: var(--r);
+    border: 1px solid var(--line-strong); background: var(--surface);
+    font-size: 12.5px; color: var(--body);
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .ghost-btn:hover { background: var(--fill); }
+  .primary-btn {
+    height: 28px; padding: 0 12px; border-radius: var(--r);
+    background: var(--action); color: #fff;
+    font-size: 12.5px; font-weight: 550;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .primary-btn:hover { background: #2b2d33; }
+
+  .columns { display: grid; grid-template-columns: 1fr 300px; gap: 20px; flex: 1; min-height: 0; }
+
+  /* task list */
+  .task-col { display: flex; flex-direction: column; min-height: 0; }
+  .group-label {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 11.5px; font-weight: 600; color: var(--muted);
+    margin: 0 0 2px;
+  }
+  .group-label .cnt { color: var(--faint); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .group-label.overdue .cnt { color: var(--red); }
+  .task-list { border-top: 1px solid var(--line); margin-bottom: 18px; }
+  .task-row {
+    height: 40px; display: flex; align-items: center; gap: 10px;
+    border-bottom: 1px solid var(--line);
+    padding: 0 4px;
+  }
+  .task-row:hover { background: var(--surface); }
+  .task-row:hover .row-tools { opacity: 1; }
+  .check {
+    width: 16px; height: 16px; border-radius: 50%;
+    border: 1.5px solid var(--line-strong);
+    display: flex; align-items: center; justify-content: center;
+    color: transparent; flex-shrink: 0;
+  }
+  .check:hover { border-color: var(--action); }
+  .check.done { background: var(--action); border-color: var(--action); color: #fff; }
+  .check.done svg { width: 10px; height: 10px; }
+  .t-title { font-size: 13px; color: var(--ink); min-width: 0; }
+  .t-title:hover { color: #000; }
+  .task-row.done .t-title { color: var(--faint); text-decoration: line-through; }
+  .tag {
+    font-size: 11px; padding: 1px 7px; border-radius: 4px;
+    font-weight: 500; flex-shrink: 0;
+  }
+  .tag.blue { background: var(--blue-soft); color: var(--blue-text); }
+  .tag.gray { background: var(--fill-strong); color: var(--muted); }
+  .row-tools { margin-left: auto; display: flex; align-items: center; gap: 2px; opacity: 0; }
+  .row-tools .icon-btn { width: 24px; height: 24px; }
+  .t-due { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; width: 44px; text-align: right; }
+  .t-due.overdue { color: var(--red); }
+  .new-row {
+    display: flex; align-items: center; gap: 8px;
+    height: 34px; padding: 0 4px; color: var(--faint); font-size: 12.5px;
+    border-radius: var(--r);
+  }
+  .new-row:hover { background: var(--fill); color: var(--muted); }
+
+  /* rail cards */
+  .rail { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+  .card {
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--surface);
+    padding: 12px 14px;
+  }
+  .card-head { display: flex; align-items: center; margin-bottom: 10px; }
+  .card-head h3 { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+  .card-head .mini-count { color: var(--muted); font-weight: 500; margin-left: 4px; }
+  .card-head a { margin-left: auto; font-size: 11.5px; color: var(--muted); }
+  .card-head a:hover { color: var(--ink); }
+  .inbox-item {
+    display: flex; gap: 8px; align-items: baseline;
+    padding: 6px 0; font-size: 12.5px; color: var(--body);
+    border-top: 1px solid var(--line);
+  }
+  .inbox-item::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: var(--line-strong); flex-shrink: 0; transform: translateY(-2px); }
+  .mini-add {
+    margin-top: 8px; height: 28px; width: 100%;
+    border: 1px dashed var(--line-strong); border-radius: var(--r);
+    color: var(--faint); font-size: 12px;
+    display: flex; align-items: center; padding: 0 8px; gap: 6px;
+  }
+  .mini-add:hover { color: var(--muted); border-color: var(--faint); }
+  .focus-body { display: flex; align-items: center; gap: 14px; }
+  .focus-num { font-family: var(--mono); font-size: 30px; font-weight: 550; color: var(--ink); line-height: 1; letter-spacing: -0.02em; }
+  .focus-num small { font-size: 12px; color: var(--muted); font-weight: 400; margin-left: 2px; }
+  .focus-meta { font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+  .focus-bar { width: 80px; height: 4px; border-radius: 2px; background: var(--fill-strong); margin-left: auto; overflow: hidden; }
+  .focus-bar i { display: block; height: 100%; width: 64%; background: var(--action); border-radius: 2px; }
+  .card .ghost-link { font-size: 11.5px; color: var(--muted); margin-top: 10px; display: inline-flex; gap: 4px; align-items: center; }
+  .card .ghost-link:hover { color: var(--ink); }
+  .up-row { display: flex; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); align-items: baseline; }
+  .up-date { font-size: 11px; color: var(--muted); width: 64px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  .up-title { font-size: 12.5px; color: var(--body); }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
+          <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.4" fill="currentColor" opacity=".55"/>
+          <rect x="9" y="1.5" width="5.5" height="5.5" rx="1.4" fill="currentColor" opacity=".9"/>
+          <rect x="1.5" y="9" width="5.5" height="5.5" rx="1.4" fill="currentColor" opacity=".9"/>
+          <rect x="9" y="9" width="5.5" height="5.5" rx="1.4" fill="currentColor" opacity=".55"/>
+        </svg>
+      </span>
+      <span class="brand-name">Workbench</span>
+    </div>
+    <div class="cmd">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      搜索任务、项目，或跳转到任意页面
+      <kbd>⌘K</kbd>
+    </div>
+    <div class="top-right">
+      <span class="icon-btn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><i class="dot-red"></i></span>
+      <span class="icon-btn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.7 2.2c-.8.5-1.2 1-1.2 1.8"/><path d="M12 17h.01"/></svg></span>
+      <span class="top-sep"></span>
+      <span class="avatar">管</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar">
+      <div class="nav-label">工作流</div>
+      <button class="nav-row active">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>
+        今日
+        <span class="badge">4</span>
+      </button>
+      <button class="nav-row">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z"/></svg>
+        收件箱
+        <span class="badge">3</span>
+      </button>
+
+      <div class="nav-sep"></div>
+      <div class="label-row">
+        <span class="nav-label" style="margin:0;padding:0;">项目</span>
+        <span class="plus"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+      </div>
+      <button class="proj-row">
+        <span class="pdot" style="background:#3d9bd6"></span>
+        <span class="pname">测试项目</span>
+        <span class="pcount">7</span>
+      </button>
+      <button class="proj-row">
+        <span class="pdot" style="background:#2ea863"></span>
+        <span class="pname">工作</span>
+        <span class="pcount">6</span>
+      </button>
+
+      <div class="sidebar-spacer"></div>
+      <div class="nav-sep"></div>
+      <button class="nav-row">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0V7"/><path d="M18 14h-8M15 18h-5M10 6h8v4h-8V6Z"/></svg>
+        复盘
+      </button>
+      <button class="nav-row">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+        习惯
+      </button>
+      <button class="nav-row">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+        刷题
+      </button>
+      <button class="nav-row">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+        求职
+      </button>
+      <button class="nav-row">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3 2 6M22 6l-3-3"/></svg>
+        专注
+        <span class="live-dot"></span>
+      </button>
+      <button class="nav-row">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.72l.15-.1a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        设置
+      </button>
+    </nav>
+
+    <main class="main">
+      <div class="main-head">
+        <h1>今日</h1>
+        <span class="date">2026 年 10 月 4 日 · 周日</span>
+        <div class="head-actions">
+          <button class="ghost-btn">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            分组：无
+          </button>
+          <button class="primary-btn">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            新建任务
+          </button>
+        </div>
+      </div>
+
+      <div class="columns">
+        <div class="task-col">
+          <div class="group-label overdue">
+            逾期 <span class="cnt">1</span>
+          </div>
+          <div class="task-list" style="margin-bottom:14px;">
+            <div class="task-row">
+              <span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+              <span class="t-title">整理后端接口文档：补充错误码章节</span>
+              <span class="tag blue">进行中</span>
+              <span class="row-tools">
+                <span class="icon-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></span>
+              </span>
+              <span class="t-due overdue">10/3</span>
+            </div>
+          </div>
+
+          <div class="group-label">
+            今天 <span class="cnt">4</span>
+          </div>
+          <div class="task-list">
+            <div class="task-row">
+              <span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+              <span class="t-title">完成 Q4 OKR 初稿并发给主管</span>
+              <span class="tag blue">进行中</span>
+              <span class="row-tools">
+                <span class="icon-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></span>
+              </span>
+              <span class="t-due">今天</span>
+            </div>
+            <div class="task-row">
+              <span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+              <span class="t-title">回复猎头：字节后端架构岗的岗位细节</span>
+              <span class="tag gray">求职</span>
+              <span class="t-due">今天</span>
+            </div>
+            <div class="task-row">
+              <span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+              <span class="t-title">LeetCode 146：LRU 缓存机制（二刷）</span>
+              <span class="t-due">今天</span>
+            </div>
+            <div class="task-row done">
+              <span class="check done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+              <span class="t-title">晨跑 5 公里</span>
+              <span class="t-due" style="color:var(--faint)">9:12</span>
+            </div>
+          </div>
+          <button class="new-row">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            新建任务，或按 C 快速创建
+          </button>
+        </div>
+
+        <aside class="rail">
+          <section class="card">
+            <div class="card-head">
+              <h3>收件箱</h3><span class="mini-count">3</span>
+              <a>全部</a>
+            </div>
+            <div class="inbox-item">研究一下 Cursor 与 Copilot 的选型对比</div>
+            <div class="inbox-item">给妈妈回电话，周末回家吃饭</div>
+            <div class="inbox-item">书单：《纳瓦尔宝典》读书笔记</div>
+            <div class="mini-add">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              速记一条，回车保存
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h3>今日专注</h3><a>统计</a></div>
+            <div class="focus-body">
+              <div>
+                <div class="focus-num">95<small> 分钟</small></div>
+                <div class="focus-meta">2 个番茄 · 目标 8 个</div>
+              </div>
+              <div class="focus-bar"><i></i></div>
+            </div>
+            <a class="ghost-link">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              开始专注
+            </a>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h3>即将到来</h3><a>日历</a></div>
+            <div class="up-row"><span class="up-date">10/5 周一</span><span class="up-title">周会：Q4 排期评审</span></div>
+            <div class="up-row"><span class="up-date">10/6 周二</span><span class="up-title">提交简历：蚂蚁中间件团队</span></div>
+            <div class="up-row"><span class="up-date">10/8 周四</span><span class="up-title">系统设计课 · 第 4 讲</span></div>
+          </section>
+        </aside>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

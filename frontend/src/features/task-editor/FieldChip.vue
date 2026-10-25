@@ -30,6 +30,7 @@ function syncDraft() {
 }
 
 async function toggle() {
+  if (props.field.type === 'date') return
   syncDraft()
   open.value = !open.value
   if (open.value) {
@@ -42,6 +43,21 @@ async function toggle() {
       }
     }
   }
+}
+
+// 日期字段：隐形 input 覆盖在 chip 上，点击直接打开浏览器原生日期选择面板
+async function openDatePicker(e: MouseEvent) {
+  syncDraft()
+  await nextTick()
+  try {
+    ;(e.currentTarget as HTMLInputElement).showPicker?.()
+  } catch {
+    // 不支持 showPicker 或面板已打开时，退化为普通聚焦点击
+  }
+}
+function onDateChange(e: Event) {
+  dateValue.value = (e.currentTarget as HTMLInputElement).value
+  commitDate()
 }
 
 function commit(v: FieldValue) {
@@ -68,12 +84,6 @@ function onDocPointer(e: PointerEvent) {
   if (rootRef.value?.contains(target) || menuEl?.contains(target)) return
   open.value = false
 }
-function onKey() {
-  if (open.value && props.field.type !== 'select' && props.field.type !== 'multi_select') {
-    // noop
-  }
-}
-
 function watchers() {
   if (open.value) {
     document.addEventListener('pointerdown', onDocPointer, true)
@@ -84,14 +94,34 @@ function watchers() {
 import { watch } from 'vue'
 watch(open, watchers)
 onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer, true))
-void onKey
 </script>
 
 <template>
   <div ref="rootRef" class="relative">
+    <!-- 日期字段：直接打开日期选择器，不经过中间弹层 -->
+    <div v-if="field.type === 'date'" class="relative">
+      <button
+        type="button"
+        tabindex="-1"
+        class="flex h-8 w-full cursor-default items-center gap-1.5 rounded-[8px] px-2 text-[13px]"
+        :class="summary ? 'bg-[var(--bg-subtle)] text-[var(--text)]' : 'text-[var(--text-faint)]'"
+      >
+        <Plus v-if="!summary" :size="13" />
+        <span class="truncate flex-1 text-left">{{ summary || '添加' }}</span>
+      </button>
+      <input
+        :value="dateValue"
+        type="date"
+        class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        @click="openDatePicker"
+        @change="onDateChange"
+      />
+    </div>
+
     <button
-      class="flex min-h-[30px] w-full items-center gap-1.5 rounded-[8px] px-2 text-[13px] transition-colors"
-      :class="summary ? 'bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--text)]' : 'text-[var(--text-faint)] hover:bg-[var(--bg-hover)]'"
+      v-else
+      class="flex h-8 w-full items-center gap-1.5 rounded-[8px] px-2 text-[13px] transition-colors"
+      :class="summary ? 'bg-[var(--bg-subtle)] hover:bg-[var(--bg-selected)] text-[var(--text)]' : 'text-[var(--text-faint)] hover:bg-[var(--bg-hover)]'"
       @click="toggle"
     >
       <Plus v-if="!summary" :size="13" />
@@ -103,7 +133,7 @@ void onKey
       <div
         v-if="open"
         :id="`field-menu-${field.id}`"
-        class="fixed z-[130] w-[260px] rounded-[14px] border border-[var(--border)] bg-[var(--bg-surface)] p-2 shadow-[var(--shadow-pop)] anim-pop"
+        class="fixed z-[130] w-[260px] rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-pop)] anim-pop"
         :style="menuStyle"
       >
         <input
@@ -121,13 +151,6 @@ void onKey
           @keydown.enter="commitNumber"
           @blur="commitNumber"
         />
-        <input
-          v-else-if="field.type === 'date'"
-          v-model="dateValue"
-          type="date"
-          class="field-input"
-          @change="commitDate"
-        />
 
         <div v-else-if="field.type === 'select'" class="max-h-[240px] overflow-y-auto">
           <button
@@ -140,7 +163,7 @@ void onKey
             <span class="flex-1 text-left">{{ option.name }}</span>
             <Check v-if="selectValue === option.id" :size="14" class="text-[var(--accent)]" />
           </button>
-          <button class="mt-1 h-8 w-full rounded-[8px] text-[12.5px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)]" @click="commit(null)">
+          <button class="mt-1 h-8 w-full rounded-[8px] text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)]" @click="commit(null)">
             清空
           </button>
         </div>
@@ -168,9 +191,9 @@ void onKey
 <style scoped>
 .field-input {
   width: 100%;
-  height: 34px;
-  border-radius: 9px;
-  border: 1px solid var(--border);
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid var(--control-border);
   background: var(--bg-surface);
   padding: 0 10px;
   font-size: 13px;

@@ -1,4 +1,4 @@
-import { deleteData, getData, postData, putData } from '@/shared/lib/http'
+import { getData, postData, putData } from '@/shared/lib/http'
 import type { TagColor } from '@/shared/types'
 import type { Project, ProjectInput } from './types'
 
@@ -44,6 +44,6 @@ export const projectApi = {
     return normalize(raw)
   },
   remove(id: string): Promise<void> {
-    return deleteData<void>(`/api/projects/${id}`)
+    return postData<void>(`/api/projects/${id}/delete`)
   },
 }

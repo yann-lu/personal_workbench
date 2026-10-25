@@ -20,12 +20,52 @@ export const router = createRouter({
         {
           path: '',
           name: 'home',
-          component: () => import('@/features/shell/HomeRedirect.vue'),
+          component: () => import('@/features/home/WorkbenchHome.vue'),
         },
         {
           path: 'settings',
           name: 'settings',
           component: () => import('@/features/settings/SettingsPage.vue'),
+        },
+        {
+          path: 'pomodoro',
+          name: 'pomodoro',
+          component: () => import('@/features/pomodoro/PomodoroPage.vue'),
+        },
+        {
+          path: 'wheel',
+          name: 'wheel',
+          component: () => import('@/features/wheel/WheelPage.vue'),
+        },
+        {
+          path: 'today',
+          name: 'today',
+          component: () => import('@/features/today/TodayPage.vue'),
+        },
+        {
+          path: 'inbox',
+          name: 'inbox',
+          component: () => import('@/features/inbox/InboxPage.vue'),
+        },
+        {
+          path: 'journal',
+          name: 'journal',
+          component: () => import('@/features/journal/JournalPage.vue'),
+        },
+        {
+          path: 'habits',
+          name: 'habits',
+          component: () => import('@/features/habits/HabitsPage.vue'),
+        },
+        {
+          path: 'problems',
+          name: 'problems',
+          component: () => import('@/features/problems/ProblemsPage.vue'),
+        },
+        {
+          path: 'jobs',
+          name: 'jobs',
+          component: () => import('@/features/jobs/JobsPage.vue'),
         },
         {
           path: 'p/:projectId',

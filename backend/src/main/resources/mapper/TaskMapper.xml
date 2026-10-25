@@ -6,10 +6,13 @@
     <resultMap id="taskResultMap" type="com.personalworkbench.entity.Task">
         <id column="id" property="id"/>
         <result column="project_id" property="projectId"/>
+        <result column="parent_id" property="parentId"/>
         <result column="title" property="title"/>
         <result column="sort" property="sort"/>
         <result column="created_at" property="createdAt"/>
         <result column="updated_at" property="updatedAt"/>
+        <result column="repeat_rule" property="repeatRule"/>
+        <result column="done_at" property="doneAt"/>
         <result column="deleted" property="deleted"/>
     </resultMap>
 
@@ -17,8 +20,8 @@
         <choose>
             <when test="c.exprType == 'STR_EQ'">${c.alias}.${c.column} = #{c.value}</when>
             <when test="c.exprType == 'STR_NE'">${c.alias}.${c.column} != #{c.value}</when>
-            <when test="c.exprType == 'STR_CONTAINS'">${c.alias}.${c.column} LIKE CONCAT('%', #{c.value}, '%')</when>
-            <when test="c.exprType == 'STR_NOT_CONTAINS'">${c.alias}.${c.column} NOT LIKE CONCAT('%', #{c.value}, '%')</when>
+            <when test="c.exprType == 'STR_CONTAINS'">${c.alias}.${c.column} LIKE '%' || #{c.value} || '%'</when>
+            <when test="c.exprType == 'STR_NOT_CONTAINS'">${c.alias}.${c.column} NOT LIKE '%' || #{c.value} || '%'</when>
             <when test="c.exprType == 'STR_EMPTY'">
                 (${c.alias}.${c.column} IS NULL OR ${c.alias}.${c.column} = '')
             </when>
@@ -27,10 +30,10 @@
             <when test="c.exprType == 'OPT_EMPTY'">
                 (${c.alias}.${c.column} IS NULL OR ${c.alias}.${c.column} = '')
             </when>
-            <when test="c.exprType == 'MULTI_HAS'">FIND_IN_SET(#{c.value}, ${c.alias}.${c.column}) &gt; 0</when>
+            <when test="c.exprType == 'MULTI_HAS'">(',' || ${c.alias}.${c.column} || ',') LIKE '%,' || #{c.value} || ',%'</when>
             <when test="c.exprType == 'MULTI_HAS_ANY'">
                 <foreach collection="c.values" item="v" open="(" separator=" OR " close=")">
-                    FIND_IN_SET(#{v}, ${c.alias}.${c.column}) &gt; 0
+                    (',' || ${c.alias}.${c.column} || ',') LIKE '%,' || #{v} || ',%'
                 </foreach>
             </when>
             <when test="c.exprType == 'MULTI_EMPTY'">
@@ -60,7 +63,8 @@
     </sql>
 
     <select id="selectByViewQuery" resultMap="taskResultMap">
-        SELECT t.id, t.project_id, t.title, t.sort, t.created_at, t.updated_at, t.deleted
+        SELECT t.id, t.project_id, t.parent_id, t.title, t.sort, t.created_at, t.updated_at,
+               t.repeat_rule, t.done_at, t.deleted
         FROM `task` t
         <if test="query.joins != null">
             <foreach collection="query.joins" item="j">
@@ -70,6 +74,11 @@
         </if>
         WHERE t.project_id = #{query.projectId}
           AND t.deleted = 0
+          <!-- 无过滤条件时只查顶层任务（子孙由 Service 补回）；
+               有过滤条件时子任务同样参与命中（matchSubtasks=true），祖先链/子孙由 Service 补回 -->
+          <if test="!query.matchSubtasks">
+              AND t.parent_id IS NULL
+          </if>
         <if test="query.conds != null and query.conds.size() > 0">
             AND
             <choose>
@@ -92,5 +101,36 @@
             </foreach>
         </if>
         t.sort ASC, t.id ASC
+    </select>
+
+    <!-- 今日视图：指定 value_date 窗口内（含起点、不含终点）的跨项目任务行，完成态过滤在 TodayService
+         按各项目 status 选项的 role=done 配置完成（SQL 不写死选项 ID）。
+         传参与 value_date 物理存储格式一致（yyyy-MM-dd HH:mm:ss），SQLite 文本比较即等价于时间比较。
+         注意：field 表无 deleted 列（schema.sql），故 join 条件不带该过滤；列别名用驼峰保证 POJO 自动映射。 -->
+    <select id="selectTodayTasks" resultType="com.personalworkbench.mapper.TaskMapper$TodayRow">
+        SELECT t.id                        AS id,
+               t.project_id                AS projectId,
+               t.title                     AS title,
+               p.color                     AS projectColor,
+               f_stat.id                   AS statusFieldId,
+               f_stat.options_json         AS optionsJson,
+               fv_due.value_date           AS valueDate,
+               fv_stat.value_option_ids    AS statusOptionIds
+        FROM `task` t
+        JOIN `project` p
+            ON p.id = t.project_id AND p.deleted = 0
+        JOIN `field` f_due
+            ON f_due.project_id = t.project_id AND f_due.is_builtin = 1 AND f_due.name = 'due_date'
+        JOIN `field` f_stat
+            ON f_stat.project_id = t.project_id AND f_stat.is_builtin = 1 AND f_stat.name = 'status'
+        LEFT JOIN task_field_value fv_due
+            ON fv_due.task_id = t.id AND fv_due.field_id = f_due.id
+        LEFT JOIN task_field_value fv_stat
+            ON fv_stat.task_id = t.id AND fv_stat.field_id = f_stat.id
+        WHERE t.deleted = 0
+          AND fv_due.value_date IS NOT NULL
+          AND fv_due.value_date &gt;= #{windowStart} AND fv_due.value_date &lt; #{windowEnd}
+          <!-- 完成态按各项目 status 选项的 role=done 配置判定，SQL 不写死选项 ID，过滤在 TodayService 完成 -->
+        ORDER BY fv_due.value_date ASC, t.sort ASC, t.id ASC
     </select>
 </mapper>

@@ -15,6 +15,12 @@ public class TaskQuery {
 
     private String conjunction;
 
+    /**
+     * 过滤条件是否同时作用于子任务。
+     * true 时查询不限制 parent_id，命中任意层级任务；false 时仅查询顶层任务（无过滤条件的旧行为）。
+     */
+    private boolean matchSubtasks;
+
     private List<Join> joins;
 
     private List<Cond> conds;

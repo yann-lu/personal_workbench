@@ -27,7 +27,7 @@ const emit = defineEmits<{
 const toastStore = useToastStore()
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 const previewRef = ref<HTMLElement | null>(null)
-const mode = ref<'edit' | 'preview'>('edit')
+const mode = ref<'edit' | 'split' | 'preview'>('preview')
 const source = ref(props.markdown)
 const slashOpen = ref(false)
 const slashIndex = ref(0)
@@ -243,11 +243,20 @@ function onPreviewClick(e: MouseEvent) {
   if (target.tagName !== 'INPUT') return
   const input = target as HTMLInputElement
   if (input.type !== 'checkbox') return
-  const host = previewRef.value
-  if (!host) return
+  const host = e.currentTarget as HTMLElement
   const boxes = [...host.querySelectorAll('input[type=checkbox]')]
   const index = boxes.indexOf(input)
   toggleTodoAt(index)
+}
+
+const modeMeta = computed(() => {
+  if (mode.value === 'edit') return { icon: Eye, title: '预览', active: false }
+  if (mode.value === 'split') return { icon: Eye, title: '实时预览', active: true }
+  return { icon: PencilLine, title: '返回编辑', active: false }
+})
+
+function cycleMode() {
+  mode.value = mode.value === 'preview' ? 'split' : mode.value === 'split' ? 'edit' : 'preview'
 }
 
 function toggleTodoAt(index: number) {
@@ -274,8 +283,8 @@ defineExpose({ focusEditor })
 
 <template>
   <div class="flex flex-col">
-    <!-- toolbar -->
-    <div class="mb-3 flex items-center gap-0.5 rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] p-1 w-fit">
+    <!-- toolbar：预览态下也常驻，无边框幽灵工具条 -->
+    <div class="mb-4 flex w-fit items-center gap-0.5">
       <button class="toolbar-btn" title="粗体 ⌘B" @click="wrapSelection('**', '**')"><Bold :size="15" /></button>
       <button class="toolbar-btn" title="斜体 ⌘I" @click="wrapSelection('*', '*')"><Italic :size="15" /></button>
       <button class="toolbar-btn" title="标题" @click="prefixLines('## ')"><Heading :size="15" /></button>
@@ -287,46 +296,45 @@ defineExpose({ focusEditor })
       <span class="mx-1 h-4 w-px bg-[var(--border)]" />
       <button
         class="toolbar-btn"
-        :class="mode === 'preview' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : ''"
-        @click="mode = mode === 'edit' ? 'preview' : 'edit'"
+        :class="modeMeta.active || mode === 'preview' ? 'bg-[var(--bg-selected)] text-[var(--text-strong)]' : ''"
+        :title="modeMeta.title"
+        @click="cycleMode"
       >
-        <Eye v-if="mode === 'edit'" :size="15" />
-        <PencilLine v-else :size="15" />
+        <component :is="modeMeta.icon" :size="15" />
       </button>
     </div>
 
     <!-- upload progress lines -->
     <div v-for="u in uploads" :key="u.id" class="mb-1.5 h-[3px] w-[220px] overflow-hidden rounded-full bg-[var(--bg-subtle)]">
       <div
-        class="h-full rounded-full bg-[var(--accent)] transition-[width] duration-150"
+        class="h-full rounded-full bg-[var(--text-strong)] transition-[width] duration-150"
         :style="{ width: `${Math.max(6, u.percent)}%` }"
       />
     </div>
 
-    <!-- edit -->
+    <!-- edit only -->
     <div v-if="mode === 'edit'" class="relative">
       <textarea
         ref="textareaRef"
         :value="source"
         rows="18"
-        class="w-full resize-y rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] p-4 font-mono text-[13px] leading-[1.7] transition-all placeholder:text-[var(--text-faint)] hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:shadow-[0_0_0_3px_var(--accent-soft)]"
+        class="w-full resize-y rounded-[8px] border border-[var(--control-border)] bg-[var(--bg-surface)] p-4 font-mono text-[13px] leading-[1.7] transition-all placeholder:text-[var(--text-faint)] hover:border-[var(--border-strong)] focus:border-[var(--text-strong)] focus:shadow-[0_0_0_3px_var(--accent-soft)]"
         placeholder="输入 / 唤起插入菜单…"
         @input="update(($event.target as HTMLTextAreaElement).value); detectSlash()"
         @keydown="onSlashKeydown"
         @paste="onPaste"
         @drop="onDrop"
       />
-      <!-- slash menu -->
       <div
         v-if="slashOpen"
-        class="absolute left-3 top-[52px] z-50 w-[216px] overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--bg-surface)] py-1 shadow-[var(--shadow-pop)] anim-pop"
+        class="absolute left-3 top-[52px] z-50 w-[216px] overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] py-1 shadow-[var(--shadow-pop)] anim-pop"
       >
-        <p class="px-3 pb-1 pt-1.5 text-[11px] uppercase tracking-wider text-[var(--text-faint)]">插入</p>
+        <p class="px-3 pb-1 pt-1.5 text-[11px] text-[var(--text-faint)]">插入</p>
         <button
           v-for="(item, i) in slashItems"
           :key="item.key"
           class="flex w-full items-center gap-2.5 px-2.5 h-8 text-[13px]"
-          :class="i === slashIndex ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'hover:bg-[var(--bg-hover)]'"
+          :class="i === slashIndex ? 'bg-[var(--bg-selected)] text-[var(--text-strong)]' : 'hover:bg-[var(--bg-hover)]'"
           @click="applySlash(item)"
           @mousemove="slashIndex = i"
         >
@@ -336,9 +344,47 @@ defineExpose({ focusEditor })
       </div>
     </div>
 
-    <!-- preview -->
+    <!-- stacked: editor on top, live preview below -->
+    <div v-if="mode === 'split'" class="flex flex-col gap-4">
+      <div class="relative">
+        <textarea
+          ref="textareaRef"
+          :value="source"
+          rows="14"
+          class="w-full resize-y rounded-[8px] border border-[var(--control-border)] bg-[var(--bg-surface)] p-4 font-mono text-[13px] leading-[1.7] transition-all placeholder:text-[var(--text-faint)] hover:border-[var(--border-strong)] focus:border-[var(--text-strong)] focus:shadow-[0_0_0_3px_var(--accent-soft)]"
+          placeholder="输入 / 唤起插入菜单…"
+          @input="update(($event.target as HTMLTextAreaElement).value); detectSlash()"
+          @keydown="onSlashKeydown"
+          @paste="onPaste"
+          @drop="onDrop"
+        />
+        <div
+          v-if="slashOpen"
+          class="absolute left-3 top-[52px] z-50 w-[216px] overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] py-1 shadow-[var(--shadow-pop)] anim-pop"
+        >
+          <p class="px-3 pb-1 pt-1.5 text-[11px] uppercase tracking-wider text-[var(--text-faint)]">插入</p>
+          <button
+            v-for="(item, i) in slashItems"
+            :key="item.key"
+            class="flex w-full items-center gap-2.5 px-2.5 h-8 text-[13px]"
+            :class="i === slashIndex ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'hover:bg-[var(--bg-hover)]'"
+            @click="applySlash(item)"
+            @mousemove="slashIndex = i"
+          >
+            <component :is="item.icon" :size="15" />
+            {{ item.label }}
+          </button>
+        </div>
+      </div>
+      <div class="rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] p-4">
+        <p v-if="!source" class="text-[12px] text-[var(--text-faint)]">开始输入，这里会实时显示渲染效果。</p>
+        <div class="md-body" @click="onPreviewClick" v-html="rendered" />
+      </div>
+    </div>
+
+    <!-- full preview -->
     <div
-      v-else
+      v-if="mode === 'preview'"
       ref="previewRef"
       class="md-body"
       @click="onPreviewClick"
@@ -354,7 +400,7 @@ defineExpose({ focusEditor })
   justify-content: center;
   height: 28px;
   width: 28px;
-  border-radius: 7px;
+  border-radius: 6px;
   color: var(--text-muted);
   transition: all 120ms var(--ease-micro);
 }

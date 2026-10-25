@@ -1,46 +1,52 @@
 @import './tokens.css';
 @import './md.css';
 
-html,
-body,
-#app {
-  height: 100%;
-}
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
 
-body {
-  margin: 0;
-  background: var(--bg-app);
-  color: var(--text);
-  font-family: 'Inter', 'Noto Sans SC', ui-sans-serif, system-ui, sans-serif;
-  font-size: 14px;
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
-  font-feature-settings: 'cv11', 'ss01';
-}
+  body {
+    margin: 0;
+    background: var(--bg-app);
+    color: var(--text);
+    font-family:
+      'Manrope', 'Noto Sans SC', ui-sans-serif, system-ui, -apple-system, 'PingFang SC',
+      'Microsoft YaHei', sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
 
-* {
-  box-sizing: border-box;
-}
+  * {
+    box-sizing: border-box;
+  }
 
-#app {
-  transition: background-color var(--dur-theme) ease, color var(--dur-theme) ease;
-}
+  #app {
+    transition: background-color var(--dur-theme) ease, color var(--dur-theme) ease;
+  }
 
-h1,
-h2,
-h3,
-h4 {
-  color: var(--text-strong);
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-  margin: 0;
-  font-weight: 600;
-}
+  h1,
+  h2,
+  h3,
+  h4 {
+    color: var(--text-strong);
+    letter-spacing: 0;
+    line-height: 1.2;
+    margin: 0;
+    font-weight: 600;
+  }
 
-p {
-  margin: 0;
+  /* negative tracking is applied with utilities on Latin display text;
+     CJK headings keep 0 to avoid glyphs crowding */
+
+  p {
+    margin: 0;
+  }
 }
 
 .tnum {
@@ -77,32 +83,33 @@ p {
   background-clip: padding-box;
 }
 
-/* ============ Focus ============ */
-:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--bg-app), 0 0 0 4px var(--accent);
-  border-radius: 4px;
-}
+@layer base {
+  :focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--bg-app), 0 0 0 4px var(--accent);
+    border-radius: 4px;
+  }
 
-button {
-  font-family: inherit;
-  cursor: pointer;
-  border: none;
-  background: none;
-  color: inherit;
-  padding: 0;
-}
+  button {
+    font-family: inherit;
+    cursor: pointer;
+    border: none;
+    background: none;
+    color: inherit;
+    padding: 0;
+  }
 
-input,
-textarea,
-select {
-  font-family: inherit;
-  color: inherit;
-}
+  input,
+  textarea,
+  select {
+    font-family: inherit;
+    color: inherit;
+  }
 
-a {
-  color: inherit;
-  text-decoration: none;
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
 }
 
 /* ============ Keyframes ============ */
@@ -215,6 +222,26 @@ a {
 
 .anim-view {
   animation: fade-up var(--dur-view) var(--ease-view) both;
+}
+
+/* 勾选完成：勾号先弹出，行再向右收走并让出高度 */
+.check-pop {
+  animation: check-pop 180ms var(--ease-spring);
+}
+.task-row-move {
+  transition: transform 180ms var(--ease-view);
+}
+.task-row-leave-active {
+  overflow: hidden;
+  transition:
+    opacity 160ms var(--ease-out),
+    height 160ms var(--ease-out),
+    transform 160ms var(--ease-out);
+}
+.task-row-leave-to {
+  height: 0 !important;
+  opacity: 0;
+  transform: translateX(10px);
 }
 .anim-pop {
   animation: pop-in var(--dur-pop) var(--ease-out) both;

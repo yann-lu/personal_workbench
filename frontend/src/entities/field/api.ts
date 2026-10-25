@@ -1,4 +1,4 @@
-import { deleteData, getData, postData, putData } from '@/shared/lib/http'
+import { getData, postData, putData } from '@/shared/lib/http'
 import type { FieldOption, FieldType } from '@/shared/types'
 import type { Field, FieldInput } from './types'
 
@@ -20,7 +20,7 @@ function normalize(raw: RawField): Field {
     projectId: String(raw.projectId),
     name: raw.name,
     type: raw.type,
-    options: raw.optionsJson ?? [],
+    options: Array.isArray(raw.optionsJson) ? raw.optionsJson : [],
     isBuiltin: raw.isBuiltin === 1,
     width: raw.width,
     sort: raw.sort,
@@ -45,6 +45,6 @@ export const fieldApi = {
     return postData<void>(`/api/fields/${id}/move`, { afterFieldId })
   },
   remove(id: string): Promise<void> {
-    return deleteData<void>(`/api/fields/${id}`)
+    return postData<void>(`/api/fields/${id}/delete`)
   },
 }

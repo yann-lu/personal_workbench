@@ -25,7 +25,7 @@ const cls = computed(() => {
 
 <template>
   <span
-    class="inline-flex items-center gap-1.5 h-[22px] rounded-[6px] px-1.5 text-[12px] font-medium leading-none tnum"
+    class="inline-flex items-center gap-1.5 h-[20px] rounded-[5px] px-1.5 text-[12px] font-medium leading-none tnum"
     :style="cls"
   >
     <span

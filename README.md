@@ -12,23 +12,21 @@
 - 看板视图：按单选字段分列，卡片拖拽改状态
 - 多视图：每视图独立保存分组/筛选/排序/字段配置
 - 任务详情：独立 URL，Markdown 编辑器（斜杠菜单、源码/预览切换、图片粘贴/拖拽上传、代码高亮），800ms 防抖自动保存，沉浸写作模式
-- 深色/浅色主题、⌘K 命令面板、快捷键、骨架屏、空状态、404、响应式
+- 任务转盘：可保存多组参与任务（复用/改名/删除），一键随机抽取并自动留痕（结果 + 参与快照），转盘动画指向抽中的任务
+- 番茄钟：服务端计时口径的正/倒计时与暂停，支持手动补录历史专注（同口径进统计与任务明细）
+- 深色/浅色主题、侧栏菜单自定义（排序/隐藏，仅本设备）、⌘K 命令面板、快捷键、骨架屏、空状态、404、响应式
 
 ## 环境要求
 
 - JDK 17
 - Maven 3.8+
 - Node.js 18+（推荐 22）与 npm
-- MySQL 8.x（本机实测 MySQL 9.7 亦可），运行在 localhost:3306
 
-## 1. 初始化数据库
+## 1. 数据库
 
-默认使用 `root` 空密码（与本机 ServBay 环境一致）。如你的 MySQL 有密码，修改 `backend/src/main/resources/application.yml` 中的账号密码。
+使用 SQLite，无需安装和初始化数据库：应用首次启动时会自动创建 `backend/data/workbench.db` 并建表（建表脚本为 `backend/src/main/resources/schema.sql`，幂等）。默认账号 `admin/admin123` 由应用启动时自动创建。
 
-```bash
-mysql -uroot < docs/sql/schema.sql      # 建库建表 + 默认账号 admin/admin123
-mysql -uroot workbench < docs/sql/data.sql   # 可选：演示项目与 8 条任务
-```
+数据库文件路径可在 `backend/src/main/resources/application.yml` 中修改（`spring.datasource.url`）。
 
 ## 2. 启动
 
@@ -72,7 +70,7 @@ java -jar target/personal-workbench-backend-1.0.0.jar
 bash scripts/backup.sh
 ```
 
-生成 `backup/yyyyMMdd/yyyyMMdd.sql` 与 `uploads-yyyyMMdd.tar.gz`。可用环境变量覆盖连接信息：`DB_USER / DB_PASS / DB_HOST / DB_PORT / DB_NAME`。
+生成 `backup/yyyyMMdd/workbench-yyyyMMdd.db`（SQLite 数据库文件副本）与 `uploads-yyyyMMdd.tar.gz`。可用环境变量 `DB_FILE` 覆盖数据库文件路径。
 
 ## 常用快捷键
 

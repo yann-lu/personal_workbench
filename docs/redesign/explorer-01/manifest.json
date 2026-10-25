@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "project": "个人工作台 Workbench",
+  "brief": "同一套真实内容（今日 4 项任务含逾期 1 项、收件箱 3 条、习惯打卡、今日专注 95 分钟、2 个项目进度）。共同任务：打开即知今天要做什么，并在 30 秒内开始处理。",
+  "round": "01",
+  "candidates": [
+    {
+      "id": "baseline",
+      "name": "现状首页",
+      "concept": "问候语 + 两张信息卡，内容稀疏",
+      "typography": "Inter 13px / 26px 标题",
+      "palette": ["#f5f4f2", "#1c1b18", "#cb4a2c"],
+      "traits": ["居中 880 窄列", "白卡描边", "首屏下半空白"],
+      "kind": "image",
+      "source": "baseline.png",
+      "baseline": true
+    },
+    {
+      "id": "command-deck",
+      "name": "指挥舱",
+      "concept": "打开即是任务驾驶舱：高密度列表 + 右栏速览，键盘处理一切（Linear 路线）",
+      "typography": "Inter 12/13px，标题 20；数字 JetBrains Mono tabular；字重 400/550",
+      "palette": ["#fbfbfc", "#111214", "#e5e6e9"],
+      "traits": ["三栏：列表主列 + 300px 右栏", "纯黑白行动色，无彩色强调", "发丝线分组、6px 圆角", "悬停才出现行操作"],
+      "kind": "html",
+      "source": "dir-01-command-deck.html"
+    },
+    {
+      "id": "todays-desk",
+      "name": "日程本",
+      "concept": "每天早上摊开的纸质计划本：目光只落在今天，勾选是有仪式感的动作（Things 3 路线）",
+      "typography": "正文 14.5px，问候 32px；中文标题 0 字距；字重 400/600",
+      "palette": ["#f7f5f1", "#c24628", "#e4dfd5"],
+      "traits": ["居中 620 单列、留白舒展", "22px 圆形勾选、双行任务信息", "逾期提醒条 + 底部速记框", "安静的专注统计页脚"],
+      "kind": "html",
+      "source": "dir-02-todays-desk.html"
+    },
+    {
+      "id": "dashboard",
+      "name": "看板首页",
+      "concept": "一切皆区块：全宽 widget 网格拼成自己的指挥板（Notion / 飞书路线）",
+      "typography": "Inter 13px，卡片标题 13.5；widget 数字 18/22；字重 400/550",
+      "palette": ["#f7f8fa", "#3c52d6", "#e7e8ed"],
+      "traits": ["12 列网格、5 张卡片", "靛蓝唯一强调色", "进度条/专注环/热力图，量看得见", "卡片可编辑布局"],
+      "kind": "html",
+      "source": "dir-03-dashboard.html"
+    }
+  ]
+}

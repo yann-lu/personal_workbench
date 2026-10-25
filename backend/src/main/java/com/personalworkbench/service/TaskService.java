@@ -1,6 +1,7 @@
 package com.personalworkbench.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.personalworkbench.common.BizException;
@@ -50,6 +51,7 @@ public class TaskService {
     private final ProjectService projectService;
     private final FieldValueCodec codec;
     private final ObjectMapper objectMapper;
+    private final StatusFieldSupport statusFieldSupport;
 
     @Transactional(readOnly = true)
     public Responses.TaskListResponse listTasks(Long projectId, Long viewId) {
@@ -64,7 +66,16 @@ public class TaskService {
                 throw BizException.notFound("视图不存在");
             }
             TaskQuery query = buildQuery(projectId, view.getConfigJson());
-            tasks = taskMapper.selectByViewQuery(query);
+            if (query.isMatchSubtasks()) {
+                // 有过滤条件：命中的可能是任意层级任务，补回祖先链与命中任务的子孙
+                List<Task> matched = taskMapper.selectByViewQuery(query);
+                tasks = appendFilterRelatives(matched, projectId);
+            } else {
+                tasks = taskMapper.selectByViewQuery(query);
+                // 无过滤条件只返回顶层任务，补回它们的全部子孙，
+                // 保证前端拿到的子任务完整、始终跟随父任务
+                tasks = appendDescendants(tasks);
+            }
         }
         List<Responses.TaskRowVO> rows = buildRows(projectId, tasks);
         return new Responses.TaskListResponse(rows);
@@ -73,13 +84,22 @@ public class TaskService {
     @Transactional
     public Responses.TaskRowVO createTask(Long projectId, Requests.TaskCreateRequest request) {
         projectService.getById(projectId);
+        if (request.parentId() != null) {
+            Task parent = taskMapper.selectById(request.parentId());
+            if (parent == null || !parent.getProjectId().equals(projectId)) {
+                throw BizException.badRequest("父任务不存在或不属于该项目");
+            }
+        }
         Task task = new Task();
         task.setProjectId(projectId);
+        task.setParentId(request.parentId());
         task.setTitle(request.title());
         task.setSort(resolveNewSort(projectId, request.afterTaskId()));
         task.setCreatedAt(LocalDateTime.now());
         task.setUpdatedAt(LocalDateTime.now());
         taskMapper.insert(task);
+        // 新建任务（含收件箱转任务）默认状态为项目配置的待办选项，保证看板/分组直接落在待办列
+        initTodoStatus(task);
         return buildRows(projectId, List.of(task)).get(0);
     }
 
@@ -92,10 +112,22 @@ public class TaskService {
         return task;
     }
 
+    /**
+     * 更新任务字段值。
+     * 当目标字段是内置 status 字段时，顺带维护完成时间 done_at（与重复规则无关）：
+     * 本次值变为项目配置的“完成(role=done)”选项时写入当前时间（Asia/Shanghai），离开则显式清空。
+     * 当本次值变为完成选项、旧值不是，且任务带有重复规则时，
+     * 在同一事务内派生下一期重复任务，新任务 ID 随响应返回（spawnedTaskId）。
+     */
     @Transactional
     public Responses.FieldValuePatchResponse patchField(Long taskId, Long fieldId, Object value) {
         Task task = mustGetTask(taskId);
         Field field = mustGetField(fieldId, task.getProjectId());
+
+        // 更新前先读旧值行，供“是否从非完成态变为完成态”的判断
+        TaskFieldValue oldRow = valueMapper.selectOne(new QueryWrapper<TaskFieldValue>()
+                .eq("task_id", task.getId()).eq("field_id", field.getId()));
+        String oldOptionIds = oldRow == null ? null : oldRow.getValueOptionIds();
 
         Object normalized;
         if (isTitleField(field)) {
@@ -109,7 +141,46 @@ public class TaskService {
         } else {
             normalized = saveFieldValue(task, field, value);
         }
-        return new Responses.FieldValuePatchResponse(String.valueOf(fieldId), normalized);
+
+        Long spawnedTaskId = null;
+        if (isStatusField(field)) {
+            String doneOptionId = statusFieldSupport.optionIdByRole(field, StatusFieldSupport.ROLE_DONE);
+            boolean wasDone = doneOptionId != null && doneOptionId.equals(oldOptionIds);
+            boolean nowDone = doneOptionId != null && doneOptionId.equals(normalized);
+            if (wasDone != nowDone) {
+                // done_at 供复盘模块按天统计完成口径：任何任务进入完成态都写入，离开完成态显式清空；
+                // 清空时 updateById 会忽略 null 字段，必须用 UpdateWrapper.set 显式置 NULL
+                LocalDateTime now = LocalDateTime.now(FieldValueCodec.ZONE);
+                taskMapper.update(null, new UpdateWrapper<Task>()
+                        .eq("id", task.getId())
+                        .set("done_at", nowDone ? now : null));
+                task.setDoneAt(nowDone ? now : null);
+            }
+            if (nowDone && !wasDone
+                    && task.getRepeatRule() != null && !task.getRepeatRule().isBlank()) {
+                spawnedTaskId = spawnNextOccurrence(task);
+            }
+        }
+        return new Responses.FieldValuePatchResponse(String.valueOf(fieldId), normalized, spawnedTaskId);
+    }
+
+    /**
+     * 设置/清除任务重复规则（POST /api/tasks/{id}/repeat）。
+     * rule 取 daily/weekly/monthly 之一；null 或空白表示清除重复。
+     */
+    @Transactional
+    public void setRepeatRule(Long id, Requests.RepeatRuleRequest request) {
+        mustGetTask(id);
+        String rule = request == null || request.rule() == null || request.rule().isBlank()
+                ? null : request.rule().trim();
+        if (rule != null && !"daily".equals(rule) && !"weekly".equals(rule) && !"monthly".equals(rule)) {
+            throw BizException.badRequest("重复规则只支持 daily/weekly/monthly");
+        }
+        // repeatRule 可能需要置空，而 updateById 默认忽略 null 字段，这里用 UpdateWrapper 显式 set
+        taskMapper.update(null, new UpdateWrapper<Task>()
+                .eq("id", id)
+                .set("repeat_rule", rule)
+                .set("updated_at", LocalDateTime.now()));
     }
 
     @Transactional
@@ -137,7 +208,110 @@ public class TaskService {
     @Transactional
     public void deleteTask(Long id) {
         mustGetTask(id);
-        taskMapper.deleteById(id);
+        // 逻辑删除整棵子树：子孙任务的字段值/内容等不在此清理，任务行恢复后仍可关联
+        List<Long> ids = collectSubtreeIds(id);
+        taskMapper.deleteBatchIds(ids);
+    }
+
+    /**
+     * 为新建任务写入内置 status 字段的默认值（项目配置的 role=todo 选项）。
+     * 直接写值表，不再回查任务，避免无意义的二次 update。
+     */
+    private void initTodoStatus(Task task) {
+        Field statusField = fieldMapper.selectOne(new QueryWrapper<Field>()
+                .eq("project_id", task.getProjectId())
+                .eq("is_builtin", 1).eq("name", "status"));
+        if (statusField == null) {
+            return;
+        }
+        String todoOptionId = statusFieldSupport.optionIdByRole(statusField, StatusFieldSupport.ROLE_TODO);
+        if (todoOptionId == null) {
+            return;
+        }
+        TaskFieldValue row = new TaskFieldValue();
+        row.setTaskId(task.getId());
+        row.setFieldId(statusField.getId());
+        row.setValueOptionIds(todoOptionId);
+        row.setUpdatedAt(LocalDateTime.now());
+        valueMapper.insert(row);
+    }
+
+    /** 收集任务自身及其全部子孙任务 ID（按 parent_id 逐层展开） */
+    private List<Long> collectSubtreeIds(Long rootId) {
+        List<Long> all = new ArrayList<>();
+        all.add(rootId);
+        List<Long> frontier = List.of(rootId);
+        while (!frontier.isEmpty()) {
+            List<Long> children = taskMapper.selectList(new QueryWrapper<Task>()
+                            .in("parent_id", frontier))
+                    .stream().map(Task::getId).toList();
+            if (children.isEmpty()) {
+                break;
+            }
+            all.addAll(children);
+            frontier = children;
+        }
+        return all;
+    }
+
+    /** 在命中的顶层任务列表后追加它们的全部子孙任务（子孙不过滤、不排序，前端按树归位） */
+    private List<Task> appendDescendants(List<Task> roots) {
+        if (roots.isEmpty()) {
+            return roots;
+        }
+        Map<Long, Task> byId = new LinkedHashMap<>();
+        for (Task root : roots) {
+            byId.put(root.getId(), root);
+        }
+        List<Long> frontier = roots.stream().map(Task::getId).toList();
+        while (!frontier.isEmpty()) {
+            List<Task> children = taskMapper.selectList(new QueryWrapper<Task>()
+                    .in("parent_id", frontier).orderByAsc("sort", "id"));
+            if (children.isEmpty()) {
+                break;
+            }
+            for (Task child : children) {
+                byId.putIfAbsent(child.getId(), child);
+            }
+            frontier = children.stream().map(Task::getId).toList();
+        }
+        return new ArrayList<>(byId.values());
+    }
+
+    /**
+     * 有过滤条件时，matched 是任意层级的命中任务。筛选对所有任务一视同仁：
+     * 命中即返回，未命中即排除；另外为每个命中任务补回祖先链，
+     * 让命中的子任务能挂在树中展示（祖先仅作为层级上下文，不代表其自身满足条件）。
+     * 未命中的子任务不会因为父任务命中而混入，命中的子任务也不会因为父任务未命中而丢失。
+     * 结果按项目内 sort/id 稳定排序，前端会再做视图排序/分组。
+     */
+    private List<Task> appendFilterRelatives(List<Task> matched, Long projectId) {
+        if (matched.isEmpty()) {
+            return List.of();
+        }
+        List<Task> all = taskMapper.selectList(new QueryWrapper<Task>()
+                .eq("project_id", projectId).orderByAsc("sort", "id"));
+        Map<Long, Task> byId = new HashMap<>();
+        for (Task t : all) {
+            byId.put(t.getId(), t);
+        }
+
+        Set<Long> included = new HashSet<>(matched.stream().map(Task::getId).toList());
+
+        // 祖先链：沿 parent_id 上行到顶层（遇到已纳入的节点，其祖先必然也已纳入）
+        for (Task m : matched) {
+            Long pid = m.getParentId();
+            while (pid != null && !included.contains(pid)) {
+                Task parent = byId.get(pid);
+                if (parent == null) {
+                    break;
+                }
+                included.add(pid);
+                pid = parent.getParentId();
+            }
+        }
+
+        return all.stream().filter(t -> included.contains(t.getId())).toList();
     }
 
     // ---- 查询构建 ----
@@ -163,6 +337,8 @@ public class TaskService {
             }
         }
         query.setConds(conds);
+        // 存在过滤条件时子任务同样参与命中；无条件时保持只查顶层、整树补回的旧行为
+        query.setMatchSubtasks(!conds.isEmpty());
 
         List<TaskQuery.SortItem> sorts = new ArrayList<>();
         for (JsonNode node : root.path("sorts")) {
@@ -464,6 +640,91 @@ public class TaskService {
         TaskFieldValue saved = valueMapper.selectOne(new QueryWrapper<TaskFieldValue>()
                 .eq("task_id", task.getId()).eq("field_id", field.getId()));
         return codec.normalize(field, saved);
+    }
+
+    /**
+     * 完成重复任务时派生下一期：新任务与源任务同项目/标题/重复规则，sort 取源任务之后的中点；
+     * 复制源任务全部字段值，其中 status 行重置为待办 o1、due_date 行按规则顺延
+     * （源任务没有截止日期则从今天起算），其余行原样复制。
+     *
+     * @return 新任务 ID
+     */
+    private Long spawnNextOccurrence(Task source) {
+        String rule = source.getRepeatRule();
+        Map<String, Long> builtinFieldIds = new HashMap<>();
+        fieldMapper.selectList(new QueryWrapper<Field>()
+                        .eq("project_id", source.getProjectId())
+                        .eq("is_builtin", 1)
+                        .in("name", List.of("status", "due_date")))
+                .forEach(f -> builtinFieldIds.put(f.getName(), f.getId()));
+
+        Task next = new Task();
+        next.setProjectId(source.getProjectId());
+        next.setParentId(source.getParentId());
+        next.setTitle(source.getTitle());
+        next.setRepeatRule(rule);
+        // 新一期是未完成的新任务，显式置空完成时间
+        next.setDoneAt(null);
+        next.setSort(resolveMoveSort(source.getProjectId(), source.getId()));
+        next.setCreatedAt(LocalDateTime.now());
+        next.setUpdatedAt(LocalDateTime.now());
+        taskMapper.insert(next);
+
+        LocalDate today = LocalDate.now(FieldValueCodec.ZONE);
+        boolean hasDueDateRow = false;
+        List<TaskFieldValue> copies = new ArrayList<>();
+        for (TaskFieldValue row : valueMapper.selectList(new QueryWrapper<TaskFieldValue>()
+                .eq("task_id", source.getId()))) {
+            TaskFieldValue copy = new TaskFieldValue();
+            copy.setTaskId(next.getId());
+            copy.setFieldId(row.getFieldId());
+            copy.setUpdatedAt(LocalDateTime.now());
+            if (row.getFieldId().equals(builtinFieldIds.get("status"))) {
+                // 新一期状态重置为项目配置的待办选项
+                Field statusField = fieldMapper.selectById(builtinFieldIds.get("status"));
+                copy.setValueOptionIds(statusField == null
+                        ? null
+                        : statusFieldSupport.optionIdByRole(statusField, StatusFieldSupport.ROLE_TODO));
+            } else if (row.getFieldId().equals(builtinFieldIds.get("due_date"))) {
+                // 截止日期按规则顺延；源任务没有截止日期则从今天起算
+                hasDueDateRow = true;
+                LocalDate base = row.getValueDate() == null ? today : row.getValueDate().toLocalDate();
+                copy.setValueDate(advance(base, rule).atStartOfDay());
+            } else {
+                copy.setValueText(row.getValueText());
+                copy.setValueNumber(row.getValueNumber());
+                copy.setValueOptionIds(row.getValueOptionIds());
+                copy.setValueDate(row.getValueDate());
+            }
+            copies.add(copy);
+        }
+        if (builtinFieldIds.get("due_date") != null && !hasDueDateRow) {
+            TaskFieldValue due = new TaskFieldValue();
+            due.setTaskId(next.getId());
+            due.setFieldId(builtinFieldIds.get("due_date"));
+            due.setValueDate(advance(today, rule).atStartOfDay());
+            due.setUpdatedAt(LocalDateTime.now());
+            copies.add(due);
+        }
+        for (TaskFieldValue copy : copies) {
+            valueMapper.insert(copy);
+        }
+        return next.getId();
+    }
+
+    /** 重复周期推进：daily=+1 天、weekly=+7 天、monthly=+1 个月（LocalDate 语义，月尾自动钳制） */
+    private LocalDate advance(LocalDate date, String rule) {
+        return switch (rule) {
+            case "daily" -> date.plusDays(1);
+            case "weekly" -> date.plusDays(7);
+            case "monthly" -> date.plusMonths(1);
+            default -> date;
+        };
+    }
+
+    /** 内置 status 字段：is_builtin=1 且 name=status */
+    private boolean isStatusField(Field field) {
+        return statusFieldSupport.isStatusField(field);
     }
 
     private Task mustGetTask(Long id) {

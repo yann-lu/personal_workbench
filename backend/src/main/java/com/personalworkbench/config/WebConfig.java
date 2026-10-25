@@ -12,6 +12,7 @@ import org.springframework.web.servlet.resource.PathResourceResolver;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.List;
 
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
@@ -21,6 +22,10 @@ public class WebConfig implements WebMvcConfigurer {
     @Value("${workbench.upload-dir}")
     private String uploadDir;
 
+    /** 允许跨域访问的前端来源，逗号分隔；生产可经环境变量覆盖 */
+    @Value("${workbench.cors.allowed-origins:http://localhost:5173}")
+    private List<String> allowedOrigins;
+
     public WebConfig(JwtAuthInterceptor jwtAuthInterceptor) {
         this.jwtAuthInterceptor = jwtAuthInterceptor;
     }
@@ -28,8 +33,8 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/api/**")
-                .allowedOrigins("http://localhost:5173")
-                .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+                .allowedOrigins(allowedOrigins.toArray(new String[0]))
+                .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
                 .allowCredentials(true);
     }

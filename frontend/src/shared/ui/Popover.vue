@@ -23,7 +23,7 @@ const emit = defineEmits<{ close: [] }>()
       <slot name="trigger" />
     </template>
     <div
-      class="rounded-[14px] border border-[var(--border)] bg-[var(--bg-surface)] shadow-[var(--shadow-pop)] p-1.5"
+      class="rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] shadow-[var(--shadow-pop)] p-1.5"
     >
       <slot />
     </div>

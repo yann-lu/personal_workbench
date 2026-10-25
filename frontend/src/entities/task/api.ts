@@ -1,5 +1,5 @@
 import { http } from '@/shared/lib/http'
-import { deleteData, getData, patchData, postData, putData } from '@/shared/lib/http'
+import { getData, postData, putData } from '@/shared/lib/http'
 import type { FieldValue, TaskValues } from '@/shared/types'
 import type {
   FieldPatchResult,
@@ -13,11 +13,13 @@ import type {
 interface RawTask {
   id: number
   projectId: number
+  parentId?: number | null
   title: string
   sort: number
   createdAt: string
   updatedAt: string
   hasContent?: boolean
+  repeatRule?: string | null
   values: TaskValues
 }
 
@@ -31,11 +33,13 @@ function normalizeTask(raw: RawTask): Task {
   return {
     id: String(raw.id),
     projectId: String(raw.projectId),
+    parentId: raw.parentId != null ? String(raw.parentId) : null,
     title: raw.title,
     sort: Number(raw.sort),
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
     hasContent: raw.hasContent === true,
+    repeatRule: raw.repeatRule ?? null,
     values: raw.values ?? {},
   }
 }
@@ -66,13 +70,18 @@ export const taskApi = {
     return normalizeTask(raw)
   },
   async setField(taskId: string, fieldId: string, value: FieldValue): Promise<FieldPatchResult> {
-    return patchData<FieldPatchResult>(`/api/tasks/${taskId}/fields/${fieldId}`, { value })
+    // 用 POST：部分公司出口网络封禁 HTTP PATCH 方法
+    return postData<FieldPatchResult>(`/api/tasks/${taskId}/fields/${fieldId}`, { value })
+  },
+  /** 设置/清除重复规则（rule 为 null 表示清除；非法值由后端 400 拒绝） */
+  setRepeatRule(taskId: string, rule: 'daily' | 'weekly' | 'monthly' | null): Promise<void> {
+    return postData<void>(`/api/tasks/${taskId}/repeat`, { rule })
   },
   move(input: MoveTaskInput): Promise<void> {
     return postData<void>('/api/tasks/move', input)
   },
   remove(id: string): Promise<void> {
-    return deleteData<void>(`/api/tasks/${id}`)
+    return postData<void>(`/api/tasks/${id}/delete`)
   },
   async getContent(taskId: string): Promise<TaskContent> {
     const raw = await getData<RawContent>(`/api/tasks/${taskId}/content`)

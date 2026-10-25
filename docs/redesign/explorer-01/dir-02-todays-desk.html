@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1280" />
+<title>方向 02 · 日程本 Today's Desk</title>
+<style>
+  :root {
+    --app: #f7f5f1;
+    --surface: #fdfcf9;
+    --sidebar: #efece6;
+    --fill: #f1eee8;
+    --line: #e4dfd5;
+    --line-strong: #d2cbbf;
+    --ink: #26231e;
+    --body: #4a463e;
+    --muted: #8a8375;
+    --faint: #b3ab9d;
+    --accent: #c24628;
+    --accent-hover: #ab3c22;
+    --accent-soft: rgba(194, 70, 40, 0.09);
+    --blue-soft: #e9f0fa;
+    --blue-text: #2b53a8;
+    --red: #c9382c;
+    --green: #1e8a4e;
+    --r: 8px;
+    --r-lg: 12px;
+    --sans: Inter, -apple-system, 'PingFang SC', 'Helvetica Neue', ui-sans-serif, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1280px; height: 900px; }
+  body {
+    font-family: var(--sans);
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--body);
+    background: var(--app);
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+
+  .topbar {
+    height: 48px; display: flex; align-items: center; gap: 14px;
+    padding: 0 16px; background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 9px; width: 240px; }
+  .brand-mark {
+    width: 24px; height: 24px; border-radius: 7px;
+    background: var(--accent); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .brand-name { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .cmd {
+    height: 30px; width: 320px;
+    display: flex; align-items: center; gap: 8px; padding: 0 10px;
+    background: var(--fill); border-radius: var(--r);
+    color: var(--faint); font-size: 12.5px;
+  }
+  .top-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .icon-btn {
+    width: 30px; height: 30px; border-radius: var(--r);
+    display: flex; align-items: center; justify-content: center; color: var(--muted);
+  }
+  .icon-btn:hover { background: var(--fill); color: var(--body); }
+  .avatar {
+    width: 27px; height: 27px; border-radius: 50%;
+    background: var(--accent-soft); color: var(--accent);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 600;
+  }
+
+  .layout { display: flex; height: 852px; }
+  .sidebar {
+    width: 256px; flex-shrink: 0; background: var(--sidebar);
+    border-right: 1px solid var(--line);
+    padding: 14px 12px;
+    display: flex; flex-direction: column;
+  }
+  .nav-row {
+    height: 32px; display: flex; align-items: center; gap: 9px;
+    padding: 0 10px; border-radius: var(--r);
+    font-size: 13px; color: var(--body); width: 100%; text-align: left;
+  }
+  .nav-row:hover { background: rgba(255,255,255,.55); }
+  .nav-row.active { background: var(--surface); color: var(--ink); font-weight: 550; box-shadow: 0 1px 2px rgba(60,50,30,.06); }
+  .nav-row svg { color: var(--muted); }
+  .nav-row.active svg { color: var(--accent); }
+  .nav-row .badge { margin-left: auto; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .nav-row.active .badge { color: var(--accent); }
+  .nav-label { font-size: 11px; font-weight: 600; color: var(--faint); padding: 0 10px; margin: 14px 0 5px; letter-spacing: .05em; }
+  .proj-row {
+    height: 30px; display: flex; align-items: center; gap: 9px;
+    padding: 0 10px; border-radius: var(--r); width: 100%;
+    font-size: 13px; color: var(--body); text-align: left;
+  }
+  .proj-row:hover { background: rgba(255,255,255,.55); }
+  .pdot { width: 8px; height: 8px; border-radius: 50%; }
+  .pcount { margin-left: auto; font-size: 11.5px; color: var(--faint); }
+  .sidebar-spacer { flex: 1; }
+
+  /* centered column */
+  .main { flex: 1; overflow-y: auto; }
+  .col { width: 620px; margin: 0 auto; padding: 38px 24px 60px; }
+  .date-over { font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: .02em; }
+  .col h1 {
+    font-size: 32px; font-weight: 600; color: var(--ink);
+    margin: 6px 0 4px; letter-spacing: 0;
+  }
+  .greet-sub { font-size: 13.5px; color: var(--muted); }
+  .greet-sub b { color: var(--accent); font-weight: 600; }
+
+  .overdue-chip {
+    margin-top: 22px;
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 14px; border-radius: var(--r-lg);
+    background: rgba(201,56,44,.06); border: 1px solid rgba(201,56,44,.18);
+    font-size: 12.5px; color: var(--red); width: 100%; text-align: left;
+  }
+  .overdue-chip svg { margin-left: auto; color: var(--red); }
+
+  .sec { margin-top: 30px; }
+  .sec-label {
+    display: flex; align-items: baseline; gap: 8px;
+    margin-bottom: 2px;
+  }
+  .sec-label h2 { font-size: 14px; font-weight: 600; color: var(--ink); }
+  .sec-label span { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+  .tlist { border-top: 1px solid var(--line); }
+  .trow {
+    display: flex; align-items: center; gap: 13px;
+    min-height: 52px; padding: 8px 2px;
+    border-bottom: 1px solid var(--line);
+  }
+  .check {
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 1.6px solid var(--line-strong);
+    display: flex; align-items: center; justify-content: center;
+    color: transparent; flex-shrink: 0; background: transparent;
+  }
+  .check:hover { border-color: var(--accent); color: var(--accent); }
+  .check.done { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .check svg { width: 12px; height: 12px; }
+  .t-body { flex: 1; min-width: 0; }
+  .t-title { font-size: 14.5px; color: var(--ink); }
+  .t-meta { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 11.5px; color: var(--faint); }
+  .t-meta .pdot { width: 6px; height: 6px; }
+  .tag { font-size: 10.5px; padding: 1px 7px; border-radius: 4px; font-weight: 500; }
+  .tag.blue { background: var(--blue-soft); color: var(--blue-text); }
+  .t-right { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex-shrink: 0; }
+  .t-due { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .t-proj { font-size: 11px; color: var(--faint); }
+
+  .trow.is-done .t-title { color: var(--faint); text-decoration: line-through; }
+  .done-rows { border-top: 1px solid var(--line); }
+  .done-rows .trow { min-height: 44px; }
+
+  .capture {
+    margin-top: 26px; height: 46px;
+    display: flex; align-items: center; gap: 10px; padding: 0 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    color: var(--faint); font-size: 13.5px;
+    box-shadow: 0 1px 2px rgba(60,50,30,.04);
+  }
+  .capture:hover { border-color: var(--line-strong); color: var(--muted); }
+  .capture .plus {
+    width: 22px; height: 22px; border-radius: 50%;
+    background: var(--accent-soft); color: var(--accent);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .quiet-footer {
+    margin-top: 22px; display: flex; align-items: center; justify-content: center; gap: 8px;
+    font-size: 12px; color: var(--faint);
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+          <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.4" fill="currentColor" opacity=".55"/>
+          <rect x="9" y="1.5" width="5.5" height="5.5" rx="1.4" fill="currentColor" opacity=".9"/>
+          <rect x="1.5" y="9" width="5.5" height="5.5" rx="1.4" fill="currentColor" opacity=".9"/>
+          <rect x="9" y="9" width="5.5" height="5.5" rx="1.4" fill="currentColor" opacity=".55"/>
+        </svg>
+      </span>
+      <span class="brand-name">Workbench</span>
+    </div>
+    <div class="cmd">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      搜索或快速跳转
+    </div>
+    <div class="top-right">
+      <span class="icon-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>
+      <span class="avatar">管</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar">
+      <button class="nav-row active">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>
+        今日
+        <span class="badge">4</span>
+      </button>
+      <button class="nav-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z"/></svg>
+        收件箱
+        <span class="badge">3</span>
+      </button>
+
+      <div class="nav-label">项目</div>
+      <button class="proj-row">
+        <span class="pdot" style="background:#3d9bd6"></span>测试项目
+        <span class="pcount">7</span>
+      </button>
+      <button class="proj-row">
+        <span class="pdot" style="background:#2ea863"></span>工作
+        <span class="pcount">6</span>
+      </button>
+
+      <div class="sidebar-spacer"></div>
+      <div class="nav-label">其他</div>
+      <button class="nav-row" style="height:30px;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0V7"/></svg>
+        复盘
+      </button>
+      <button class="nav-row" style="height:30px;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+        习惯
+      </button>
+      <button class="nav-row" style="height:30px;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/></svg>
+        专注
+      </button>
+    </nav>
+
+    <main class="main">
+      <div class="col">
+        <div class="date-over">2026 年 10 月 4 日 · 周日</div>
+        <h1>晚上好</h1>
+        <p class="greet-sub">今天还剩 <b>3 件事</b>待完成，已完成 1 件。</p>
+
+        <button class="overdue-chip">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+          1 项任务已逾期：整理后端接口文档
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+
+        <section class="sec">
+          <div class="sec-label"><h2>今天</h2><span>4</span></div>
+          <div class="tlist">
+            <div class="trow">
+              <span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+              <div class="t-body">
+                <div class="t-title">完成 Q4 OKR 初稿并发给主管</div>
+                <div class="t-meta">
+                  <span class="pdot" style="background:#2ea863"></span>工作
+                  <span class="tag blue">进行中</span>
+                </div>
+              </div>
+              <div class="t-right"><span class="t-due">今天</span></div>
+            </div>
+            <div class="trow">
+              <span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+              <div class="t-body">
+                <div class="t-title">回复猎头：字节后端架构岗的岗位细节</div>
+                <div class="t-meta">求职投递 · 初筛阶段</div>
+              </div>
+              <div class="t-right"><span class="t-due">今天</span></div>
+            </div>
+            <div class="trow">
+              <span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+              <div class="t-body">
+                <div class="t-title">LeetCode 146：LRU 缓存机制（二刷）</div>
+                <div class="t-meta">刷题 · 上次通过于 9 月 27 日</div>
+              </div>
+              <div class="t-right"><span class="t-due">今天</span></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="sec" style="margin-top:24px;">
+          <div class="sec-label"><h2 style="color:var(--muted);font-weight:500;">已完成</h2><span>1</span></div>
+          <div class="done-rows">
+            <div class="trow is-done">
+              <span class="check done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+              <div class="t-body"><div class="t-title">晨跑 5 公里</div></div>
+              <div class="t-right"><span class="t-due">9:12</span></div>
+            </div>
+          </div>
+        </section>
+
+        <button class="capture">
+          <span class="plus"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+          记一条想法，回车收进收件箱
+        </button>
+
+        <div class="quiet-footer">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/></svg>
+          今日已专注 95 分钟 · 2 个番茄
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

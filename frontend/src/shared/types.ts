@@ -26,11 +26,15 @@ export type FieldType =
   | 'date'
   | 'member'
   | 'checkbox'
+  // 仅前端虚拟类型：专注时长只读列（数据来自 /focus-summary 汇总接口，后端无此字段类型，不可创建/编辑）
+  | 'focus'
 
 export interface FieldOption {
   id: ID
   name: string
   color: TagColor
+  /** 仅内置 status 字段：todo=新任务默认状态，done=完成状态 */
+  role?: 'todo' | 'done'
 }
 
 export type TagColor =
@@ -44,7 +48,7 @@ export type TagColor =
   | 'purple'
 
 export type Density = 'compact' | 'comfortable' | 'cozy'
-export type ViewType = 'table' | 'board'
+export type ViewType = 'table' | 'board' | 'calendar'
 export type SortDir = 'asc' | 'desc'
 export type FilterOp =
   | 'eq'
@@ -90,6 +94,8 @@ export interface ViewConfig {
   visibleFields: ID[] | null
   fieldWidths: Record<string, number>
   board: BoardConfig
+  /** 日历视图按哪个 date 字段分桶，缺省取第一个 type==='date' 的字段 */
+  calendar?: { dateFieldId?: string | null }
   density: Density
   showSubtaskCount?: boolean
 }

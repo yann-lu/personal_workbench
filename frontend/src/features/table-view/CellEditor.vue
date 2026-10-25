@@ -13,6 +13,11 @@ const emit = defineEmits<{
   cancel: []
 }>()
 
+// focus 为只读虚拟列（后端无此字段类型），不应进入编辑；兜底挂载即取消
+if (props.field.type === 'focus') {
+  emit('cancel')
+}
+
 const inputRef = ref<HTMLInputElement | HTMLTextAreaElement | null>(null)
 const rootRef = ref<HTMLElement | null>(null)
 const selectOpen = ref(false)
@@ -41,7 +46,16 @@ const selectValue = ref<string | null>(
 const multiValue = ref<string[]>(Array.isArray(props.initial) ? props.initial : [])
 
 onMounted(() => {
-  nextTick(() => inputRef.value?.focus())
+  nextTick(() => {
+    inputRef.value?.focus()
+    if (props.field.type === 'date') {
+      try {
+        ;(inputRef.value as HTMLInputElement).showPicker?.()
+      } catch {
+        // 不支持 showPicker 时退化为普通聚焦
+      }
+    }
+  })
   if (props.field.type === 'select' || props.field.type === 'multi_select') {
     selectOpen.value = true
     nextTick(positionMenu)
@@ -92,7 +106,7 @@ function onKeydown(e: KeyboardEvent) {
       v-if="field.type === 'text' || field.type === 'longtext' || field.type === 'member'"
       ref="inputRef"
       v-model="textValue"
-      class="h-full w-full rounded-[6px] border border-[var(--accent)] bg-[var(--bg-surface)] px-2 text-[13px] shadow-[0_0_0_2px_var(--accent-soft)]"
+      class="h-full w-full rounded-[8px] border border-[var(--accent)] bg-[var(--bg-surface)] px-2 text-[13px] shadow-[0_0_0_2px_var(--accent-soft)]"
       @blur="commitText"
     />
     <input
@@ -100,7 +114,7 @@ function onKeydown(e: KeyboardEvent) {
       ref="inputRef"
       v-model="numberValue"
       type="number"
-      class="h-full w-full rounded-[6px] border border-[var(--accent)] bg-[var(--bg-surface)] px-2 text-[13px] tnum shadow-[0_0_0_2px_var(--accent-soft)]"
+      class="h-full w-full rounded-[8px] border border-[var(--accent)] bg-[var(--bg-surface)] px-2 text-[13px] tnum shadow-[0_0_0_2px_var(--accent-soft)]"
       @blur="commitNumber"
     />
     <input
@@ -108,14 +122,14 @@ function onKeydown(e: KeyboardEvent) {
       ref="inputRef"
       v-model="dateValue"
       type="date"
-      class="h-full w-full rounded-[6px] border border-[var(--accent)] bg-[var(--bg-surface)] px-2 text-[12.5px] shadow-[0_0_0_2px_var(--accent-soft)]"
+      class="h-full w-full rounded-[8px] border border-[var(--accent)] bg-[var(--bg-surface)] px-2 text-[12.5px] shadow-[0_0_0_2px_var(--accent-soft)]"
       @change="commitDate"
       @blur="commitDate"
     />
 
     <button
       v-else-if="field.type === 'select'"
-      class="flex h-full w-full items-center justify-between rounded-[6px] border border-[var(--accent)] bg-[var(--bg-surface)] px-2 text-[13px] shadow-[0_0_0_2px_var(--accent-soft)]"
+      class="flex h-full w-full items-center justify-between rounded-[8px] border border-[var(--accent)] bg-[var(--bg-surface)] px-2 text-[13px] shadow-[0_0_0_2px_var(--accent-soft)]"
       @click="selectOpen = true"
     >
       {{ selectValue && findOption(field, selectValue) ? findOption(field, selectValue)!.name : '请选择…' }}
@@ -124,7 +138,7 @@ function onKeydown(e: KeyboardEvent) {
 
     <button
       v-else-if="field.type === 'multi_select'"
-      class="flex h-full w-full items-center rounded-[6px] border border-[var(--accent)] bg-[var(--bg-surface)] px-2 text-[13px] shadow-[0_0_0_2px_var(--accent-soft)]"
+      class="flex h-full w-full items-center rounded-[8px] border border-[var(--accent)] bg-[var(--bg-surface)] px-2 text-[13px] shadow-[0_0_0_2px_var(--accent-soft)]"
       @click="selectOpen = !selectOpen"
     >
       {{ multiValue.length ? `已选 ${multiValue.length} 项` : '请选择…' }}

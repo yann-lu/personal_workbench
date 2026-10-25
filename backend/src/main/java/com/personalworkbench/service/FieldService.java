@@ -7,11 +7,14 @@ import com.personalworkbench.common.BizException;
 import com.personalworkbench.dto.req.Requests;
 import com.personalworkbench.dto.resp.Responses;
 import com.personalworkbench.entity.Field;
+import com.personalworkbench.entity.TaskFieldValue;
 import com.personalworkbench.mapper.FieldMapper;
 import com.personalworkbench.mapper.ProjectMapper;
+import com.personalworkbench.mapper.TaskFieldValueMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -21,7 +24,9 @@ public class FieldService {
 
     private final FieldMapper fieldMapper;
     private final ProjectMapper projectMapper;
+    private final TaskFieldValueMapper taskFieldValueMapper;
     private final ObjectMapper objectMapper;
+    private final StatusFieldSupport statusFieldSupport;
 
     public List<Responses.FieldVO> list(Long projectId) {
         if (projectMapper.selectById(projectId) == null) {
@@ -61,6 +66,10 @@ public class FieldService {
             field.setName(request.name());
         }
         if (request.options() != null) {
+            if (statusFieldSupport.isStatusField(field)) {
+                statusFieldSupport.validateOptions(field, request.options());
+            }
+            ensureRemovedOptionsUnused(field, request.options());
             field.setOptionsJson(writeOptions(field.getType(), request.options()));
         }
         if (request.width() != null) {
@@ -94,7 +103,40 @@ public class FieldService {
         if (field.getIsBuiltin() == 1) {
             throw BizException.badRequest("内置字段不可删除");
         }
+        taskFieldValueMapper.delete(new QueryWrapper<TaskFieldValue>().eq("field_id", id));
         fieldMapper.deleteById(id);
+    }
+
+    /**
+     * 检查被移除的选项是否仍被任务引用：单选是整串等值匹配，多选是逗号包裹的子串匹配。
+     * 在用选项删除会导致任务值悬空（看板列、筛选、统计失准），故直接拒绝。
+     */
+    private void ensureRemovedOptionsUnused(Field field, List<Map<String, String>> nextOptions) {
+        List<String> nextIds = new ArrayList<>(nextOptions.stream().map(o -> o.get("id")).toList());
+        List<String> removed = new ArrayList<>();
+        if (field.getOptionsJson() != null && !"null".equals(field.getOptionsJson().trim())) {
+            try {
+                objectMapper.readTree(field.getOptionsJson()).forEach(node -> {
+                    String id = node.path("id").asText(null);
+                    if (id != null && !nextIds.contains(id)) {
+                        removed.add(id);
+                    }
+                });
+            } catch (Exception ex) {
+                throw BizException.badRequest("现有选项格式错误");
+            }
+        }
+        for (String id : removed) {
+            Long count = taskFieldValueMapper.selectCount(new QueryWrapper<TaskFieldValue>()
+                    .eq("field_id", field.getId())
+                    .and(w -> w.eq("value_option_ids", id)
+                            .or().likeRight("value_option_ids", id + ",")
+                            .or().likeLeft("value_option_ids", "," + id)
+                            .or().like("value_option_ids", "%," + id + ",%")));
+            if (count != null && count > 0) {
+                throw BizException.badRequest("选项仍被任务使用，不能删除，请先把相关任务改到其他选项");
+            }
+        }
     }
 
     private Field mustGet(Long id) {

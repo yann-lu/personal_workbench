@@ -5,7 +5,6 @@ import com.personalworkbench.dto.req.Requests;
 import com.personalworkbench.dto.resp.Responses;
 import com.personalworkbench.service.FieldService;
 import jakarta.validation.Valid;
-import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -48,7 +47,8 @@ public class FieldController {
         return Result.ok();
     }
 
-    @DeleteMapping("/api/fields/{id}")
+    // POST 而非 DELETE：公司出口网络封禁 DELETE 方法
+    @PostMapping("/api/fields/{id}/delete")
     public Result<Void> delete(@PathVariable Long id) {
         fieldService.delete(id);
         return Result.ok();

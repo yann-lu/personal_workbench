@@ -1,23 +1,27 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   CornerDownLeft,
   FilePlus2,
   Home,
+  Inbox,
   Moon,
   Search,
   Sun,
+  Timer,
 } from 'lucide-vue-next'
 import { useUiStore } from '@/stores/ui'
 import { useProjectStore } from '@/entities/project/store'
 import { useTaskStore } from '@/entities/task/store'
+import { useInboxStore } from '@/entities/inbox/store'
 import { useThemeStore } from '@/stores/theme'
 import { useToastStore } from '@/shared/ui/toast-store'
 
 const uiStore = useUiStore()
 const projectStore = useProjectStore()
 const taskStore = useTaskStore()
+const inboxStore = useInboxStore()
 const themeStore = useThemeStore()
 const toastStore = useToastStore()
 const router = useRouter()
@@ -31,6 +35,8 @@ interface CmdEntry {
   kind: 'project' | 'task' | 'action'
   title: string
   subtitle: string
+  /** 可选：覆盖 kind 默认图标 */
+  icon?: Component
   run: () => void
 }
 
@@ -48,6 +54,25 @@ function fuzzyMatch(text: string, q: string): boolean {
 const entries = computed<CmdEntry[]>(() => {
   const q = query.value.trim()
   const list: CmdEntry[] = []
+
+  // 快速捕获：有输入时首条固定为「记到收件箱」，排在项目/任务搜索结果之前
+  if (q) {
+    list.push({
+      id: 'a-inbox-capture',
+      kind: 'action',
+      title: `把「${q}」记到收件箱`,
+      subtitle: '收件箱 · 稍后整理',
+      icon: Inbox,
+      run: async () => {
+        try {
+          await inboxStore.capture(q)
+          toastStore.success('已记到收件箱')
+        } catch {
+          toastStore.error('记录失败，请稍后重试')
+        }
+      },
+    })
+  }
 
   const projects = projectStore.active.slice().sort((a, b) => {
     const ra = uiStore.recent.indexOf(a.id)
@@ -112,6 +137,14 @@ const entries = computed<CmdEntry[]>(() => {
       title: '回到首页',
       subtitle: '跳转最近项目',
       run: () => router.push('/'),
+    },
+    {
+      id: 'a-pomodoro',
+      kind: 'action',
+      title: '打开专注页',
+      subtitle: '专注计时',
+      icon: Timer,
+      run: () => router.push('/pomodoro'),
     },
     {
       id: 'a-theme',
@@ -194,7 +227,7 @@ const kindIcons = { project: Home, task: FilePlus2, action: CornerDownLeft }
       >
         <div class="absolute inset-0 bg-black/25 backdrop-blur-[2px]" />
         <div
-          class="relative w-full max-w-[600px] overflow-hidden rounded-[20px] border border-[var(--border)] bg-[var(--bg-surface)] shadow-[var(--shadow-pop)] anim-pop"
+          class="relative w-full max-w-[600px] overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--bg-surface)] shadow-[var(--shadow-pop)] anim-pop"
         >
           <div class="flex items-center gap-2.5 border-b border-[var(--border)] px-4 h-12">
             <Search :size="17" class="text-[var(--text-muted)]" />
@@ -205,24 +238,24 @@ const kindIcons = { project: Home, task: FilePlus2, action: CornerDownLeft }
               placeholder="搜索项目、任务，或输入命令…"
               @keydown="onKeydown"
             />
-            <kbd class="rounded-[5px] border border-[var(--border)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">ESC</kbd>
+            <kbd class="rounded-[8px] border border-[var(--border)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">ESC</kbd>
           </div>
 
           <div class="max-h-[46vh] overflow-y-auto p-1.5">
             <button
               v-for="(entry, i) in entries"
               :key="entry.id"
-              class="flex w-full items-center gap-3 rounded-[10px] px-3 h-10 text-left transition-colors"
+              class="flex w-full items-center gap-3 rounded-[8px] px-3 h-10 text-left transition-colors"
               :class="i === activeIndex ? 'bg-[var(--bg-selected)]' : ''"
               @mousemove="activeIndex = i"
               @click="entry.run(); close()"
             >
               <component
-                :is="kindIcons[entry.kind]"
+                :is="entry.icon ?? kindIcons[entry.kind]"
                 :size="15"
                 :class="i === activeIndex ? 'text-[var(--accent)]' : 'text-[var(--text-faint)]'"
               />
-              <span class="flex-1 truncate text-[13.5px]" :class="i === activeIndex ? 'text-[var(--text-strong)] font-medium' : 'text-[var(--text)]'">
+              <span class="flex-1 truncate text-[13px]" :class="i === activeIndex ? 'font-semibold text-[var(--text-strong)]' : 'text-[var(--text)]'">
                 {{ entry.title }}
               </span>
               <span class="text-[12px] text-[var(--text-faint)]">{{ entry.subtitle }}</span>
@@ -232,7 +265,7 @@ const kindIcons = { project: Home, task: FilePlus2, action: CornerDownLeft }
             </p>
           </div>
 
-          <div class="flex items-center gap-3 border-t border-[var(--border)] px-4 py-2 text-[11.5px] text-[var(--text-faint)]">
+          <div class="flex items-center gap-3 border-t border-[var(--border)] px-4 py-2 text-[11px] text-[var(--text-faint)]">
             <span class="flex items-center gap-1">↑↓ 选择</span>
             <span class="flex items-center gap-1">↵ 执行</span>
             <span class="flex-1" />

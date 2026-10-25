@@ -24,7 +24,7 @@ import java.util.Map;
 public class ProjectService {
 
     private static final String STATUS_OPTIONS = """
-            [{"id":"o1","name":"待办","color":"gray"},{"id":"o2","name":"进行中","color":"blue"},{"id":"o3","name":"已完成","color":"green"}]
+            [{"id":"o1","name":"待办","color":"gray","role":"todo"},{"id":"o2","name":"进行中","color":"blue"},{"id":"o3","name":"已完成","color":"green","role":"done"}]
             """;
 
     private static final String PRIORITY_OPTIONS = """

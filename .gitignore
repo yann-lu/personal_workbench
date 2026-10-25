@@ -9,8 +9,9 @@ backend/target/
 node_modules/
 frontend/dist/
 
-# 本地上传与日志
+# 本地上传、SQLite 数据库与日志
 uploads/
+backend/data/
 *.log
 
 # 备份产物
@@ -20,3 +21,6 @@ backup/
 .idea/
 .vscode/
 *.iml
+
+# ZCode 本地会话产物
+.zcode/

@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { Field, View, ViewConfig } from '@/shared/types'
 import { cloneConfig } from '@/shared/lib/view-config'
 import { Check } from 'lucide-vue-next'
+import { fieldLabel } from '@/entities/field/labels'
 
 const props = defineProps<{ fields: Field[]; view: View }>()
 const emit = defineEmits<{ apply: [config: ViewConfig] }>()
@@ -35,7 +36,7 @@ function choose(fieldId: string | null) {
       class="flex w-full items-center gap-2 rounded-[8px] px-2 h-8 text-[13px] hover:bg-[var(--bg-hover)]"
       @click="choose(field.id)"
     >
-      <span class="flex-1 text-left">{{ field.name }}</span>
+      <span class="flex-1 text-left">{{ fieldLabel(field) }}</span>
       <Check v-if="view.config.groupBy === field.id" :size="14" class="text-[var(--accent)]" />
     </button>
   </div>

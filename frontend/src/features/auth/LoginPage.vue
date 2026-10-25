@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRight } from 'lucide-vue-next'
 import { useSessionStore } from '@/stores/session'
 import { useToastStore } from '@/shared/ui/toast-store'
 
@@ -12,11 +11,6 @@ const route = useRoute()
 
 const username = ref('')
 const password = ref('')
-const mounted = ref(false)
-
-onMounted(() => {
-  requestAnimationFrame(() => (mounted.value = true))
-})
 
 async function submit() {
   if (!username.value.trim() || !password.value) {
@@ -34,75 +28,110 @@ async function submit() {
 </script>
 
 <template>
-  <div class="relative h-full w-full overflow-hidden bg-[var(--bg-app)]">
-    <!-- horizon line, the remembered moment -->
-    <div class="absolute inset-x-0 top-1/2 h-px bg-[var(--border)]" />
-    <div
-      class="absolute left-1/2 top-1/2 h-px w-0 bg-[var(--accent)]"
-      :style="mounted ? { width: '42vw', transform: 'translateX(-50%)', transition: 'width 1.4s var(--ease-view) 0.3s' } : { transform: 'translateX(-50%)' }"
-    />
-    <div
-      v-for="i in 5"
-      :key="i"
-      class="absolute left-1/2 top-1/2 rounded-full bg-[var(--accent)]"
-      :style="{
-        width: `${6 + i * 5}px`,
-        height: `${6 + i * 5}px`,
-        opacity: mounted ? 0.09 - i * 0.012 : 0,
-        transform: `translate(-50%,-50%) translateY(${(i - 3) * 46}px)`,
-        transition: `opacity 1s ease ${0.6 + i * 0.12}s, transform 1.2s var(--ease-view) ${0.5 + i * 0.1}s`,
-      }"
-    />
-
-    <div class="relative z-10 flex h-full flex-col items-center justify-center px-6">
+  <div class="flex h-full">
+    <!-- 左侧品牌面板：暖色渐变 + 品牌几何，桌面端展示 -->
+    <div class="relative hidden w-[46%] shrink-0 overflow-hidden border-r border-[var(--border)] bg-[var(--bg-sidebar)] lg:block">
+      <!-- 氛围渐变：墨绿与暖沙的柔和光斑（纯装饰，随主题取色） -->
       <div
-        class="w-full max-w-[360px]"
+        class="pointer-events-none absolute inset-0"
         :style="{
-          opacity: mounted ? 1 : 0,
-          transform: mounted ? 'translateY(0)' : 'translateY(14px)',
-          transition: 'all 0.9s var(--ease-view) 0.15s',
+          background: `radial-gradient(52rem 36rem at -12% -18%, var(--accent-soft), transparent 60%),
+            radial-gradient(40rem 30rem at 108% 118%, rgba(196, 148, 29, 0.1), transparent 58%)`,
         }"
+      />
+      <!-- 品牌四格几何放大：低透明度铺底 -->
+      <svg
+        class="pointer-events-none absolute -right-24 -top-24 opacity-[0.05]"
+        width="480"
+        height="480"
+        viewBox="0 0 16 16"
+        fill="none"
       >
-        <div class="mb-10 text-center">
-          <p class="mb-3 text-[12px] uppercase tracking-[0.28em] text-[var(--text-muted)]">Personal Workbench</p>
-          <h1 class="font-display text-[44px] leading-[1.05]" style="font-weight:500">
-            回到你的<br />工作台
-          </h1>
+        <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.8" fill="currentColor" />
+        <rect x="9" y="1.5" width="5.5" height="5.5" rx="1.8" fill="currentColor" />
+        <rect x="1.5" y="9" width="5.5" height="5.5" rx="1.8" fill="currentColor" />
+        <rect x="9" y="9" width="5.5" height="5.5" rx="1.8" fill="currentColor" />
+      </svg>
+
+      <div class="anim-view relative flex h-full flex-col px-12 pt-10 pb-10 xl:px-16">
+        <div class="flex items-center gap-2.5">
+          <span
+            class="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[var(--accent)] text-[var(--accent-contrast)] shadow-[var(--shadow-soft)]"
+          >
+            <svg width="17" height="17" viewBox="0 0 16 16" fill="none">
+              <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.8" fill="currentColor" opacity="0.55" />
+              <rect x="9" y="1.5" width="5.5" height="5.5" rx="1.8" fill="currentColor" opacity="0.95" />
+              <rect x="1.5" y="9" width="5.5" height="5.5" rx="1.8" fill="currentColor" opacity="0.95" />
+              <rect x="9" y="9" width="5.5" height="5.5" rx="1.8" fill="currentColor" opacity="0.55" />
+            </svg>
+          </span>
+          <span class="text-[16px] font-bold tracking-tight text-[var(--text-strong)]">Workbench</span>
         </div>
 
-        <form class="space-y-3" @submit.prevent="submit">
-          <label class="block">
-            <span class="mb-1.5 block text-[12.5px] text-[var(--text-muted)]">用户名</span>
-            <input
-              v-model="username"
-              autocomplete="username"
-              class="h-11 w-full rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 text-[14px] transition-all placeholder:text-[var(--text-faint)] hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:shadow-[0_0_0_3px_var(--accent-soft)]"
-              placeholder="admin"
-            />
-          </label>
-          <label class="block">
-            <span class="mb-1.5 block text-[12.5px] text-[var(--text-muted)]">密码</span>
-            <input
-              v-model="password"
-              type="password"
-              autocomplete="current-password"
-              class="h-11 w-full rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 text-[14px] transition-all placeholder:text-[var(--text-faint)] hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:shadow-[0_0_0_3px_var(--accent-soft)]"
-              placeholder="••••••••"
-            />
-          </label>
-          <button
-            type="submit"
-            :disabled="sessionStore.loggingIn"
-            class="group mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-[var(--accent)] text-[14px] font-medium text-[var(--accent-contrast)] transition-all duration-[var(--dur-micro)] hover:bg-[var(--accent-hover)] active:scale-[0.985] disabled:opacity-60"
-          >
-            <span v-if="!sessionStore.loggingIn">进入工作台</span>
-            <span v-else>正在验证…</span>
-            <ArrowRight :size="17" class="transition-transform duration-200 group-hover:translate-x-0.5" />
-          </button>
-        </form>
+        <div class="mt-auto mb-auto max-w-[400px]">
+          <h1 class="text-[32px] font-extrabold leading-[1.15] tracking-tight text-[var(--text-strong)]">
+            把散落的事，<br />收进一张工作台。
+          </h1>
+          <p class="mt-4 text-[14px] leading-relaxed text-[var(--text-muted)]">
+            任务、复盘、习惯与专注，都在同一个地方。
+          </p>
+        </div>
 
-        <p class="mt-8 text-center text-[12px] text-[var(--text-faint)]">数据留在本机 · 不上传云端</p>
+        <p class="text-[12.5px] text-[var(--text-faint)]">本地部署，数据只留在这台设备上。</p>
       </div>
+    </div>
+
+    <!-- 右侧表单 -->
+    <div class="relative flex min-w-0 flex-1 flex-col bg-[var(--bg-surface)]">
+      <!-- 移动端品牌位 -->
+      <div class="flex h-14 shrink-0 items-center gap-2.5 px-5 lg:hidden">
+        <span
+          class="flex h-8 w-8 items-center justify-center rounded-[9px] bg-[var(--accent)] text-[var(--accent-contrast)]"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.8" fill="currentColor" opacity="0.55" />
+            <rect x="9" y="1.5" width="5.5" height="5.5" rx="1.8" fill="currentColor" opacity="0.95" />
+            <rect x="1.5" y="9" width="5.5" height="5.5" rx="1.8" fill="currentColor" opacity="0.95" />
+            <rect x="9" y="9" width="5.5" height="5.5" rx="1.8" fill="currentColor" opacity="0.55" />
+          </svg>
+        </span>
+        <span class="text-[15px] font-bold tracking-tight text-[var(--text-strong)]">Workbench</span>
+      </div>
+
+      <form class="anim-view m-auto w-full max-w-[340px] px-6 pb-16 max-lg:pt-6" @submit.prevent="submit">
+        <h2 class="mb-1 text-[22px] font-bold tracking-tight text-[var(--text-strong)]">欢迎回来</h2>
+        <p class="mb-7 text-[13px] text-[var(--text-muted)]">登录你的工作台账号</p>
+
+        <label class="mb-4 block">
+          <span class="mb-1.5 block text-[12.5px] font-semibold text-[var(--text-strong)]">用户名</span>
+          <input
+            v-model="username"
+            autocomplete="username"
+            class="h-10 w-full rounded-[8px] border border-[var(--control-border)] bg-[var(--bg-surface)] px-3 text-[13.5px] transition-all duration-[var(--dur-micro)] ease-[var(--ease-micro)] placeholder:text-[var(--text-faint)] hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:shadow-[0_0_0_3px_var(--accent-soft)]"
+            placeholder="admin"
+          />
+        </label>
+        <label class="mb-6 block">
+          <span class="mb-1.5 block text-[12.5px] font-semibold text-[var(--text-strong)]">密码</span>
+          <input
+            v-model="password"
+            type="password"
+            autocomplete="current-password"
+            class="h-10 w-full rounded-[8px] border border-[var(--control-border)] bg-[var(--bg-surface)] px-3 text-[13.5px] transition-all duration-[var(--dur-micro)] ease-[var(--ease-micro)] placeholder:text-[var(--text-faint)] hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:shadow-[0_0_0_3px_var(--accent-soft)]"
+            placeholder="请输入密码"
+          />
+        </label>
+        <button
+          type="submit"
+          :disabled="sessionStore.loggingIn"
+          class="flex h-10 w-full items-center justify-center rounded-[8px] bg-[var(--accent)] text-[13.5px] font-semibold text-[var(--accent-contrast)] shadow-[var(--shadow-soft)] transition-all duration-[var(--dur-micro)] ease-[var(--ease-micro)] hover:bg-[var(--accent-hover)] active:scale-[0.99] disabled:opacity-60"
+        >
+          {{ sessionStore.loggingIn ? '正在验证…' : '进入工作台' }}
+        </button>
+        <p class="mt-6 text-center text-[12px] text-[var(--text-faint)] lg:hidden">
+          本地部署，数据只留在这台设备上。
+        </p>
+      </form>
     </div>
   </div>
 </template>

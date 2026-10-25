@@ -1,4 +1,4 @@
-import { deleteData, getData, postData, putData } from '@/shared/lib/http'
+import { getData, postData, putData } from '@/shared/lib/http'
 import type { ViewConfig, ViewType } from '@/shared/types'
 import type { View, ViewInput } from './types'
 
@@ -38,6 +38,6 @@ export const viewApi = {
     return normalize(raw)
   },
   remove(id: string): Promise<void> {
-    return deleteData<void>(`/api/views/${id}`)
+    return postData<void>(`/api/views/${id}/delete`)
   },
 }

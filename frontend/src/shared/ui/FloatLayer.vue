@@ -1,3 +1,11 @@
+<script lang="ts">
+// 嵌套浮层（Popover 里再开 Dropdown 等）的面板都 Teleport 到 body，DOM 上不在
+// 父面板内；外层的文档级 pointerdown 若只认自己的面板，会把点在子面板上的操作
+// 误判为「点在外面」而整层误关。打开中的面板统一登记在此，落点在任何面板内
+// 都视为浮层内部点击。
+const openFloatPanels = new Set<HTMLElement>()
+</script>
+
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
@@ -56,7 +64,10 @@ function position() {
 
 function onDocPointer(e: PointerEvent) {
   const target = e.target as Node
-  if (panelRef.value?.contains(target) || triggerRef.value?.contains(target)) return
+  for (const panel of openFloatPanels) {
+    if (panel.contains(target)) return
+  }
+  if (triggerRef.value?.contains(target)) return
   emit('close')
 }
 function onKey(e: KeyboardEvent) {
@@ -75,10 +86,12 @@ watch(
     if (open) {
       await nextTick()
       position()
+      if (panelRef.value) openFloatPanels.add(panelRef.value)
       document.addEventListener('pointerdown', onDocPointer, true)
       document.addEventListener('keydown', onKey, true)
       window.addEventListener('resize', onResize)
     } else {
+      if (panelRef.value) openFloatPanels.delete(panelRef.value)
       document.removeEventListener('pointerdown', onDocPointer, true)
       document.removeEventListener('keydown', onKey, true)
       window.removeEventListener('resize', onResize)
@@ -87,6 +100,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  if (panelRef.value) openFloatPanels.delete(panelRef.value)
   document.removeEventListener('pointerdown', onDocPointer, true)
   document.removeEventListener('keydown', onKey, true)
   window.removeEventListener('resize', onResize)

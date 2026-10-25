@@ -5,6 +5,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export JAVA_HOME="${JAVA_HOME:-/Users/luyan/Library/Java/JavaVirtualMachines/corretto-17.0.19/Contents/Home}"
 cd "$ROOT/backend"
 
+mkdir -p data uploads
+
 if [ ! -d target ] || [ "${1:-}" = "--build" ]; then
   mvn -s maven-settings.xml -DskipTests package
 fi

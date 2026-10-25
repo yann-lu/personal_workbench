@@ -4,7 +4,7 @@ withDefaults(
   {
     width: '100%',
     height: '14px',
-    radius: '6px',
+    radius: '8px',
   },
 )
 </script>

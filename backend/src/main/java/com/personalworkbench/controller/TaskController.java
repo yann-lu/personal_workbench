@@ -7,9 +7,7 @@ import com.personalworkbench.entity.Task;
 import com.personalworkbench.service.TaskContentService;
 import com.personalworkbench.service.TaskService;
 import jakarta.validation.Valid;
-import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -46,12 +44,21 @@ public class TaskController {
         return Result.ok(taskService.updateTask(id, request));
     }
 
-    @PatchMapping("/api/tasks/{id}/fields/{fieldId}")
+    // 用 POST 而非 PATCH：部分公司出口网络会封禁 HTTP PATCH 方法（302 跳转拦截页）
+    @PostMapping("/api/tasks/{id}/fields/{fieldId}")
     public Result<Responses.FieldValuePatchResponse> patchField(
             @PathVariable Long id,
             @PathVariable Long fieldId,
             @RequestBody Requests.FieldValuePatchRequest request) {
         return Result.ok(taskService.patchField(id, fieldId, request.value()));
+    }
+
+    /** 设置/清除任务重复规则：rule 为 daily/weekly/monthly，null=清除 */
+    @PostMapping("/api/tasks/{id}/repeat")
+    public Result<Void> setRepeatRule(@PathVariable Long id,
+                                      @RequestBody Requests.RepeatRuleRequest request) {
+        taskService.setRepeatRule(id, request);
+        return Result.ok();
     }
 
     @PostMapping("/api/tasks/move")
@@ -60,7 +67,8 @@ public class TaskController {
         return Result.ok();
     }
 
-    @DeleteMapping("/api/tasks/{id}")
+    // POST 而非 DELETE：公司出口网络封禁 DELETE 方法
+    @PostMapping("/api/tasks/{id}/delete")
     public Result<Void> delete(@PathVariable Long id) {
         taskService.deleteTask(id);
         return Result.ok();

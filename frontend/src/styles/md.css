@@ -142,14 +142,14 @@
 .md-body .hljs-built_in,
 .md-body .hljs-name,
 .md-body .hljs-tag {
-  color: #c026d3;
+  color: #b23e23;
 }
 [data-theme='dark'] .md-body .hljs-keyword,
 [data-theme='dark'] .md-body .hljs-selector-tag,
 [data-theme='dark'] .md-body .hljs-built_in,
 [data-theme='dark'] .md-body .name,
 [data-theme='dark'] .md-body .hljs-tag {
-  color: #e879f9;
+  color: #ef7f5e;
 }
 .md-body .hljs-string,
 .md-body .hljs-title,

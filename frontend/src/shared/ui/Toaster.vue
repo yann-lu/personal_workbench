@@ -23,7 +23,7 @@ const colors = {
         <div
           v-for="toast in toastStore.toasts"
           :key="toast.id"
-          class="flex items-center gap-2.5 rounded-[14px] border border-[var(--border)] bg-[var(--bg-surface)] py-2.5 pl-3 pr-2 shadow-[var(--shadow-pop)] min-w-[240px] max-w-[380px]"
+          class="flex items-center gap-2.5 rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] py-2.5 pl-3.5 pr-2 shadow-[var(--shadow-pop)] min-w-[240px] max-w-[380px]"
           style="animation: toast-in var(--dur-pop) var(--ease-out) both"
         >
           <component

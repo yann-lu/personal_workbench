@@ -5,7 +5,6 @@ import com.personalworkbench.dto.req.Requests;
 import com.personalworkbench.entity.Project;
 import com.personalworkbench.service.ProjectService;
 import jakarta.validation.Valid;
-import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -49,7 +48,8 @@ public class ProjectController {
         return Result.ok(projectService.setArchived(id, request.archived()));
     }
 
-    @DeleteMapping("/{id}")
+    // POST 而非 DELETE：公司出口网络封禁 DELETE 方法
+    @PostMapping("/{id}/delete")
     public Result<Void> delete(@PathVariable Long id) {
         projectService.delete(id);
         return Result.ok();

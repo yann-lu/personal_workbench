@@ -31,26 +31,26 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
       >
         <div class="absolute inset-0 bg-black/30 backdrop-blur-[2px]" />
         <div
-          class="relative w-full rounded-[20px] border border-[var(--border)] bg-[var(--bg-surface)] shadow-[var(--shadow-pop)] anim-pop"
+          class="relative w-full rounded-[16px] border border-[var(--border)] bg-[var(--bg-surface)] shadow-[var(--shadow-pop)] anim-pop"
           :style="{ maxWidth: `${width}px` }"
         >
           <div
             v-if="title || $slots.header"
-            class="flex items-center justify-between px-5 pt-4 pb-2"
+            class="flex items-center justify-between px-6 pt-5 pb-2"
           >
-            <h3 class="text-[16px]">{{ title }}</h3>
+            <h3 class="text-[16px] font-bold">{{ title }}</h3>
             <slot name="header" />
             <button
-              class="text-[var(--text-muted)] hover:text-[var(--text)] p-1 rounded-[8px] hover:bg-[var(--bg-hover)]"
+              class="text-[var(--text-muted)] hover:text-[var(--text)] p-1.5 rounded-full hover:bg-[var(--bg-hover)] -mr-1.5"
               @click="emit('close')"
             >
               <X :size="17" />
             </button>
           </div>
-          <div class="px-5 py-3">
+          <div class="px-6 py-3">
             <slot />
           </div>
-          <div v-if="$slots.footer" class="flex justify-end gap-2 px-5 pb-4 pt-1">
+          <div v-if="$slots.footer" class="flex justify-end gap-2 px-6 pb-5 pt-1">
             <slot name="footer" />
           </div>
         </div>

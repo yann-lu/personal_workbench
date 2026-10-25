@@ -46,8 +46,8 @@ public class ViewService {
             throw BizException.notFound("项目不存在");
         }
         String type = request.type();
-        if (!"table".equals(type) && !"board".equals(type)) {
-            throw BizException.badRequest("视图类型只能是 table/board");
+        if (!"table".equals(type) && !"board".equals(type) && !"calendar".equals(type)) {
+            throw BizException.badRequest("视图类型只能是 table/board/calendar");
         }
         View view = new View();
         view.setProjectId(projectId);
