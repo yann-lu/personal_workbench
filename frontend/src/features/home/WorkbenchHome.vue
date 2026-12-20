@@ -2,9 +2,6 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { AlertTriangle, Check, Inbox, Plus, RefreshCw, Timer } from 'lucide-vue-next'
-import { usePomodoroStore } from '@/stores/pomodoro'
-import { pomodoroApi } from '@/entities/pomodoro/api'
-import type { PomodoroStats } from '@/entities/pomodoro/types'
 import { fetchToday } from '@/entities/today/api'
 import type { TodayTask } from '@/entities/today/types'
 import { fetchTodayPlan, generatePlan } from '@/entities/plan/api'
@@ -15,12 +12,22 @@ import { useInboxStore } from '@/entities/inbox/store'
 import { useProjectStore } from '@/entities/project/store'
 import { useUiStore } from '@/stores/ui'
 import { useToastStore } from '@/shared/ui/toast-store'
-const pomodoroStore = usePomodoroStore()
+import { workbenchApi, type Requirement, type Issue } from '@/entities/workbench/api'
+import { getDesktopBridge, type LocalHit } from '@/shared/lib/desktop'
 const inboxStore = useInboxStore()
 const projectStore = useProjectStore()
 const uiStore = useUiStore()
 const toastStore = useToastStore()
 const router = useRouter()
+const bridge = getDesktopBridge()
+const requirements = ref<Requirement[]>([])
+const followUps = ref<Issue[]>([])
+const recentNotes = ref<LocalHit[]>([])
+
+async function openNote(id: string) {
+  try { await bridge?.localOpen(id) }
+  catch { toastStore.error('本地笔记已删除或授权已撤销') }
+}
 
 /** 最近未归档项目：空态的快捷入口 */
 const recentProject = computed(() => {
@@ -32,7 +39,6 @@ const recentProject = computed(() => {
 })
 
 const ready = ref(false)
-const stats = ref<PomodoroStats | null>(null)
 const overdue = ref<TodayTask[]>([])
 const todayTasks = ref<TodayTask[]>([])
 const completing = new Set<string>()
@@ -144,32 +150,12 @@ async function capture(): Promise<void> {
   }
 }
 
-/* ---------- 专注统计 ---------- */
-
-function formatDuration(totalSeconds: number): string {
-  const s = Math.max(0, Math.floor(totalSeconds))
-  if (s <= 0) return '0 分钟'
-  const minutes = Math.floor(s / 60)
-  if (minutes < 60) return `${minutes} 分钟`
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes % 60
-  return rest === 0 ? `${hours} 小时` : `${hours} 小时 ${rest} 分钟`
-}
-
-const liveLabel = computed(() => {
-  if (pomodoroStore.phase === 'focusing') return '专注进行中'
-  if (pomodoroStore.phase === 'paused') return '已暂停'
-  if (pomodoroStore.phase === 'break') return '休息中'
-  return null
-})
-
 onMounted(async () => {
-  pomodoroApi
-    .stats()
-    .then((data) => {
-      stats.value = data
-    })
-    .catch(() => {})
+  workbenchApi.requirements().then((items) => { requirements.value = items.slice(0, 4) }).catch(() => {})
+  workbenchApi.issues().then((items) => {
+    followUps.value = items.filter((item) => item.status !== 'resolved').slice(0, 4)
+  }).catch(() => {})
+  bridge?.localRecent().then((items) => { recentNotes.value = items.slice(0, 4) }).catch(() => {})
   inboxStore.fetch().catch(() => {})
   fetchTodayPlan()
     .then((data) => {
@@ -201,6 +187,12 @@ onMounted(async () => {
           {{ dateLabel }}
         </h1>
       </header>
+
+      <section class="mb-7 grid gap-3 md:grid-cols-3">
+        <div class="rounded-xl border border-[var(--border)] p-4"><div class="mb-2 flex items-center justify-between"><h2 class="font-semibold">正在处理的需求</h2><button class="text-xs text-[var(--accent)]" @click="router.push('/requirements')">查看全部</button></div><button v-for="item in requirements" :key="item.taskId" class="mb-2 block w-full text-left text-sm hover:text-[var(--accent)]" @click="router.push(`/requirements/${item.taskId}`)"><strong>{{ item.title }}</strong><span class="block truncate text-xs text-[var(--text-muted)]">下一步：{{ item.nextStep || '待补充' }}</span></button><p v-if="!requirements.length" class="text-xs text-[var(--text-muted)]">暂无需求任务</p></div>
+        <div class="rounded-xl border border-[var(--border)] p-4"><div class="mb-2 flex items-center justify-between"><h2 class="font-semibold">待跟进问题</h2><button class="text-xs text-[var(--accent)]" @click="router.push('/issues')">查看全部</button></div><button v-for="item in followUps" :key="item.id" class="mb-2 block w-full text-left text-sm hover:text-[var(--accent)]" @click="router.push('/issues')"><strong>{{ item.title }}</strong><span class="block truncate text-xs text-[var(--text-muted)]">下一步：{{ item.reviewAction || item.resolution || '继续排查' }}</span></button><p v-if="!followUps.length" class="text-xs text-[var(--text-muted)]">暂无待跟进问题</p></div>
+        <div class="rounded-xl border border-[var(--border)] p-4"><div class="mb-2 flex items-center justify-between"><h2 class="font-semibold">最近本地笔记</h2><button class="text-xs text-[var(--accent)]" @click="router.push('/local-library')">目录管理</button></div><template v-if="bridge"><button v-for="item in recentNotes" :key="item.id" class="mb-2 block w-full truncate text-left text-sm hover:text-[var(--accent)]" @click="openNote(item.id)">{{ item.title }}</button><p v-if="!recentNotes.length" class="text-xs text-[var(--text-muted)]">尚无授权笔记</p></template><p v-else class="text-xs text-[var(--text-muted)]">本地资料仅在桌面端可检索</p></div>
+      </section>
 
       <div class="grid min-h-0 flex-1 grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_296px]">
         <!-- 今日任务主列 -->
@@ -421,25 +413,6 @@ onMounted(async () => {
                 @keydown.enter="capture"
               />
             </div>
-          </section>
-
-          <section class="rounded-[12px] bg-[var(--bg-subtle)] p-4">
-            <div class="mb-2 flex items-center">
-              <h2 class="text-[12.5px] font-bold text-[var(--text-strong)]">今日专注</h2>
-              <button class="ml-auto text-[12px] font-medium text-[var(--accent)] hover:underline" @click="router.push('/pomodoro')">
-                统计
-              </button>
-            </div>
-            <div v-if="liveLabel" class="mb-2 inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)]">
-              <span class="relative flex h-1.5 w-1.5">
-                <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--success)] opacity-60"></span>
-                <span class="relative inline-flex h-1.5 w-1.5 rounded-full bg-[var(--success)]"></span>
-              </span>
-              {{ liveLabel }}
-            </div>
-            <p class="text-[24px] font-extrabold leading-tight tracking-tight text-[var(--text-strong)] tnum">
-              {{ stats ? formatDuration(stats.todaySeconds) : '0 分钟' }}
-            </p>
           </section>
         </aside>
       </div>

@@ -13,24 +13,20 @@ import {
   GripVertical,
   Plus,
   Repeat,
-  Timer,
 } from 'lucide-vue-next'
 import type { Field, FieldValue, View, ViewConfig } from '@/shared/types'
 import type { Task } from '@/entities/task/types'
 import { useTaskStore } from '@/entities/task/store'
 import { useViewStore } from '@/entities/view/store'
-import { usePomodoroStore } from '@/stores/pomodoro'
 import { useToastStore } from '@/shared/ui/toast-store'
 import { cloneConfig } from '@/shared/lib/view-config'
 import { useVariableVirtual } from '@/shared/lib/useVariableVirtual'
-import { useStartFocus } from '@/shared/lib/useStartFocus'
 import { buildTableModel, collapseKeyOf, type FlatEntry } from './table-model'
 import CellValue from './CellValue.vue'
 import CellEditor from './CellEditor.vue'
 import EmptyState from '@/shared/ui/EmptyState.vue'
 import Dropdown from '@/shared/ui/Dropdown.vue'
 import type { DropdownItem } from '@/shared/ui/Dropdown.vue'
-import Tooltip from '@/shared/ui/Tooltip.vue'
 import { findOption } from '@/shared/lib/values'
 import { fieldLabel } from '@/entities/field/labels'
 
@@ -41,16 +37,12 @@ const props = defineProps<{
   view: View
   config: ViewConfig
   fieldResolver: (id: string) => Field | undefined
-  /** taskId -> { seconds, count }：专注虚拟列（__focus）渲染数据源 */
-  focusSummary?: Record<string, { seconds: number; count: number }>
 }>()
 
 const router = useRouter()
 const taskStore = useTaskStore()
 const viewStore = useViewStore()
 const toastStore = useToastStore()
-const pomodoroStore = usePomodoroStore()
-const { startFocusFor } = useStartFocus()
 const isMobile = useMediaQuery('(max-width: 767px)')
 
 const rowHeights = { compact: 40, comfortable: 48, cozy: 60 } as const
@@ -121,8 +113,6 @@ const editing = ref<{ taskId: string; fieldId: string } | null>(null)
 const justSaved = ref<Set<string>>(new Set())
 
 function startEdit(task: Task, fieldId: string) {
-  // 专注列为只读虚拟字段，双击不进入编辑
-  if (props.fields.find((f) => f.id === fieldId)?.type === 'focus') return
   editing.value = { taskId: task.id, fieldId }
 }
 function cancelEdit() {
@@ -477,8 +467,6 @@ async function clearFilters() {
           <CellValue
             :field="field"
             :value="entry.task.values[field.id]"
-            :task-id="entry.task.id"
-            :focus-summary="focusSummary"
           />
         </template>
       </div>
@@ -605,8 +593,6 @@ async function clearFilters() {
                     v-if="!isTitleId(field.id)"
                     :field="field"
                     :value="entry.task.values[field.id]"
-                    :task-id="entry.task.id"
-                    :focus-summary="focusSummary"
                   />
                   <div
                     v-else
@@ -658,22 +644,6 @@ async function clearFilters() {
                     </svg>
                   </span>
                 </template>
-              </div>
-              <!-- trailing: 一键专注 -->
-              <div class="flex h-full w-9 shrink-0 items-center justify-center">
-                <span
-                  v-if="pomodoroStore.phase !== 'idle' && pomodoroStore.linkedTaskId === entry.task.id"
-                  class="h-1.5 w-1.5 rounded-full bg-[var(--success)]"
-                />
-                <Tooltip v-else text="开始专注">
-                  <button
-                    class="flex h-6 w-6 items-center justify-center rounded-[8px] text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-hover)] hover:text-[var(--text)] group-hover:opacity-100 group-focus-within:opacity-100"
-                    @click.stop="startFocusFor(entry.task.id)"
-                    @dblclick.stop
-                  >
-                    <Timer :size="14" />
-                  </button>
-                </Tooltip>
               </div>
             </div>
           </template>

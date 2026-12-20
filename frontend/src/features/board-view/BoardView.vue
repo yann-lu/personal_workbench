@@ -2,19 +2,16 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMediaQuery } from '@vueuse/core'
-import { Plus, Timer } from 'lucide-vue-next'
+import { Plus } from 'lucide-vue-next'
 import type { Field, FieldOption, ViewConfig } from '@/shared/types'
 import type { Task } from '@/entities/task/types'
 import { useTaskStore } from '@/entities/task/store'
 import { useViewStore } from '@/entities/view/store'
-import { usePomodoroStore } from '@/stores/pomodoro'
 import { useToastStore } from '@/shared/ui/toast-store'
 import { cloneConfig } from '@/shared/lib/view-config'
 import { applyFilters } from '@/shared/lib/query'
-import { useStartFocus } from '@/shared/lib/useStartFocus'
 import { findOption, isEmptyValue } from '@/shared/lib/values'
 import EmptyState from '@/shared/ui/EmptyState.vue'
-import Tooltip from '@/shared/ui/Tooltip.vue'
 import CellValue from '@/features/table-view/CellValue.vue'
 import { taskApi } from '@/entities/task/api'
 import { fieldLabel } from '@/entities/field/labels'
@@ -31,8 +28,6 @@ const router = useRouter()
 const taskStore = useTaskStore()
 const viewStore = useViewStore()
 const toastStore = useToastStore()
-const pomodoroStore = usePomodoroStore()
-const { startFocusFor } = useStartFocus()
 const isMobile = useMediaQuery('(max-width: 767px)')
 
 const groupFieldId = computed(
@@ -286,22 +281,7 @@ const isDragCard = (id: string): boolean => drag.value?.taskId === id && drag.va
             @pointerdown="onPointerDown(task, column.key, $event)"
             @click="!drag?.picked && openTask(task)"
           >
-            <span
-              v-if="pomodoroStore.phase !== 'idle' && pomodoroStore.linkedTaskId === task.id"
-              class="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center"
-            >
-              <span class="h-1.5 w-1.5 rounded-full bg-[var(--success)]" />
-            </span>
-            <Tooltip v-else text="开始专注">
-              <button
-                class="focus-start-btn absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-[8px] text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-hover)] hover:text-[var(--text)] group-hover:opacity-100"
-                @pointerdown.stop
-                @click.stop="startFocusFor(task.id)"
-              >
-                <Timer :size="13" />
-              </button>
-            </Tooltip>
-            <p class="mb-1 pr-6 text-[13px] leading-snug text-[var(--text-strong)]">{{ task.title }}</p>
+            <p class="mb-1 text-[13px] leading-snug text-[var(--text-strong)]">{{ task.title }}</p>
             <div v-if="cardFieldList.length" class="flex flex-wrap items-center gap-1.5">
               <CellValue
                 v-for="field in cardFieldList"
@@ -378,12 +358,3 @@ const isDragCard = (id: string): boolean => drag.value?.taskId === id && drag.va
     </div>
   </Teleport>
 </template>
-
-<style scoped>
-/* 触屏设备无 hover 态：看板卡片专注按钮常显 */
-@media (hover: none) {
-  .focus-start-btn {
-    opacity: 1;
-  }
-}
-</style>

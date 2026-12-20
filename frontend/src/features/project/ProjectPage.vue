@@ -5,7 +5,6 @@ import { useFieldStore } from '@/entities/field/store'
 import { useTaskStore } from '@/entities/task/store'
 import { useViewStore } from '@/entities/view/store'
 import { useProjectStore } from '@/entities/project/store'
-import { pomodoroApi } from '@/entities/pomodoro/api'
 import { normalizeConfig } from '@/shared/lib/view-config'
 import ViewToolbar from '@/features/view-toolbar/ViewToolbar.vue'
 import TableView from '@/features/table-view/TableView.vue'
@@ -33,43 +32,10 @@ const viewIdParam = computed(() =>
   typeof route.params.viewId === 'string' ? route.params.viewId : null,
 )
 
-/** 专注时长虚拟列 id：仅前端存在，数据来自 /focus-summary，只读 */
-const FOCUS_FIELD_ID = '__focus'
-
-const fields = computed<Field[]>(() => {
-  const base = fieldStore.fields(projectId.value).slice().sort((a, b) => a.sort - b.sort)
-  return [
-    ...base,
-    {
-      id: FOCUS_FIELD_ID,
-      projectId: projectId.value,
-      name: '专注',
-      type: 'focus',
-      options: [],
-      isBuiltin: false,
-      width: null,
-      sort: (base[base.length - 1]?.sort ?? 0) + 1,
-      hiddenDefault: false,
-    },
-  ]
-})
+const fields = computed<Field[]>(() =>
+  fieldStore.fields(projectId.value).slice().sort((a, b) => a.sort - b.sort),
+)
 const tasks = computed<Task[]>(() => taskStore.tasks(projectId.value))
-
-/** taskId -> { seconds, count }，专注虚拟列数据源；加载失败静默置空 */
-const focusSummary = ref<Record<string, { seconds: number; count: number }>>({})
-
-async function loadFocusSummary() {
-  try {
-    const list = await pomodoroApi.fetchFocusSummary(projectId.value)
-    const map: Record<string, { seconds: number; count: number }> = {}
-    for (const item of list) {
-      map[item.taskId] = { seconds: item.seconds, count: item.count }
-    }
-    focusSummary.value = map
-  } catch {
-    focusSummary.value = {}
-  }
-}
 
 const activeView = computed<View | null>(() => {
   const list = viewStore.views(projectId.value)
@@ -113,10 +79,6 @@ function ensureViewInUrl(viewList: View[]) {
 
 watch(projectId, () => {
   loadProject()
-}, { immediate: true })
-
-watch(projectId, () => {
-  void loadFocusSummary()
 }, { immediate: true })
 
 watch(viewIdParam, async (next, previous) => {
@@ -188,13 +150,12 @@ const normalizedConfig = computed(() =>
           :view="activeView"
           :config="normalizedConfig!"
           :field-resolver="fieldResolver"
-          :focus-summary="focusSummary"
         />
         <CalendarView
           v-else-if="activeView.type === 'calendar'"
           :key="activeView.id"
           :project-id="projectId"
-          :fields="fields.filter((f) => f.id !== '__focus')"
+          :fields="fields"
           :tasks="tasks"
           :view="activeView"
           :config="normalizedConfig!"

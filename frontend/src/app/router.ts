@@ -28,16 +28,6 @@ export const router = createRouter({
           component: () => import('@/features/settings/SettingsPage.vue'),
         },
         {
-          path: 'pomodoro',
-          name: 'pomodoro',
-          component: () => import('@/features/pomodoro/PomodoroPage.vue'),
-        },
-        {
-          path: 'wheel',
-          name: 'wheel',
-          component: () => import('@/features/wheel/WheelPage.vue'),
-        },
-        {
           path: 'today',
           name: 'today',
           component: () => import('@/features/today/TodayPage.vue'),
@@ -48,25 +38,19 @@ export const router = createRouter({
           component: () => import('@/features/inbox/InboxPage.vue'),
         },
         {
-          path: 'journal',
-          name: 'journal',
-          component: () => import('@/features/journal/JournalPage.vue'),
+          path: 'capabilities',
+          name: 'capabilities',
+          component: () => import('@/features/capabilities/CapabilitiesPage.vue'),
         },
         {
-          path: 'habits',
-          name: 'habits',
-          component: () => import('@/features/habits/HabitsPage.vue'),
+          path: 'requirements/:taskId?',
+          name: 'requirements',
+          component: () => import('@/features/workbench/RequirementsPage.vue'),
         },
-        {
-          path: 'problems',
-          name: 'problems',
-          component: () => import('@/features/problems/ProblemsPage.vue'),
-        },
-        {
-          path: 'jobs',
-          name: 'jobs',
-          component: () => import('@/features/jobs/JobsPage.vue'),
-        },
+        { path: 'issues', name: 'issues', component: () => import('@/features/workbench/IssuesPage.vue') },
+        { path: 'resources', name: 'resources', component: () => import('@/features/workbench/ResourcesPage.vue') },
+        { path: 'local-library', name: 'local-library', component: () => import('@/features/workbench/LocalLibraryPage.vue') },
+        { path: 'search', name: 'search', component: () => import('@/features/workbench/UnifiedSearchPage.vue') },
         {
           path: 'p/:projectId',
           component: () => import('@/features/project/ProjectPage.vue'),

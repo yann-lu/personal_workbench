@@ -23,7 +23,6 @@ import { MODULE_DEFS, sortModules, type MenuModuleKey } from '@/shared/lib/menu'
 import { useProjectStore } from '@/entities/project/store'
 import { useInboxStore } from '@/entities/inbox/store'
 import { useTodayStore } from '@/entities/today/store'
-import { usePomodoroStore } from '@/stores/pomodoro'
 import { useThemeStore } from '@/stores/theme'
 import { useUiStore } from '@/stores/ui'
 import { useToastStore } from '@/shared/ui/toast-store'
@@ -42,7 +41,6 @@ const inboxStore = useInboxStore()
 const todayStore = useTodayStore()
 const themeStore = useThemeStore()
 const uiStore = useUiStore()
-const pomodoroStore = usePomodoroStore()
 const toastStore = useToastStore()
 const route = useRoute()
 const router = useRouter()
@@ -54,13 +52,11 @@ const activeModule = computed<MenuModuleKey | null>(() => {
   if (path.startsWith('/p/')) return 'tasks'
   if (path.startsWith('/today')) return 'tasks'
   if (path.startsWith('/inbox')) return 'tasks'
-  if (path.startsWith('/journal')) return 'journal'
-  if (path.startsWith('/habits')) return 'habits'
-  if (path.startsWith('/problems')) return 'problems'
-  if (path.startsWith('/jobs')) return 'jobs'
-  if (path.startsWith('/pomodoro')) return 'pomodoro'
-  if (path.startsWith('/wheel')) return 'wheel'
+  if (path.startsWith('/capabilities')) return 'capabilities'
   if (path.startsWith('/settings')) return 'settings'
+  for (const key of ['requirements', 'issues', 'resources', 'local-library', 'search'] as const) {
+    if (path.startsWith(`/${key}`)) return key
+  }
   return null
 })
 
@@ -92,9 +88,6 @@ const taskTargetId = computed<string | null>(() => {
   })
   return recentId ?? projectStore.active[0]?.id ?? null
 })
-
-/** 专注进行中（非 idle）时模块项显示脉动小绿点 */
-const pomodoroActive = computed(() => pomodoroStore.phase !== 'idle')
 
 function openTasks(): void {
   if (taskTargetId.value) {
@@ -161,8 +154,8 @@ const mobileTabs = computed<ModuleNavItem[]>(() => [
   ...visibleModules.value,
 ])
 
-// ── 移动端底栏收纳：tab 共 8 个放不下，底栏固定 工作台/任务/复盘/专注 + 「更多」，其余进弹层（spec REQ-JOB-002）──
-const MOBILE_DOCK_KEYS = new Set(['home', 'tasks', 'journal', 'pomodoro'])
+// ── 移动端底栏收纳：底栏固定 工作台/任务/能力库 + 「更多」，设置进弹层 ──
+const MOBILE_DOCK_KEYS = new Set(['home', 'tasks', 'capabilities'])
 
 const mobileDockTabs = computed<ModuleNavItem[]>(() =>
   mobileTabs.value.filter((i) => MOBILE_DOCK_KEYS.has(i.key)),
@@ -483,13 +476,6 @@ const tasksRowActive = computed(
       >
         <span class="relative shrink-0">
           <component :is="item.icon" :size="16" :class="item.active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'" />
-          <span
-            v-if="item.key === 'pomodoro' && pomodoroActive"
-            class="absolute -right-1 -top-1 flex h-1.5 w-1.5"
-          >
-            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--success)] opacity-60"></span>
-            <span class="relative inline-flex h-1.5 w-1.5 rounded-full bg-[var(--success)]"></span>
-          </span>
         </span>
         <span v-if="!collapsed" class="flex-1 truncate text-left">{{ item.name }}</span>
       </button>
@@ -517,7 +503,7 @@ const tasksRowActive = computed(
     </div>
   </aside>
 
-  <!-- mobile bottom tab bar：工作台 / 任务 / 复盘 / 专注 + 更多（习惯/刷题/求职/设置收进「更多」弹层；主题切换保留在头像菜单） -->
+  <!-- mobile bottom tab bar：工作台 / 任务 / 能力库 + 更多（设置收进「更多」弹层；主题切换保留在头像菜单） -->
   <template v-else>
     <nav
       class="fixed inset-x-0 bottom-0 z-30 flex h-[calc(58px+env(safe-area-inset-bottom))] items-center justify-around border-t border-[var(--border)] bg-[var(--bg-surface)]/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg"
@@ -531,13 +517,6 @@ const tasksRowActive = computed(
       >
         <span class="relative">
           <component :is="item.icon" :size="19" />
-          <span
-            v-if="item.key === 'pomodoro' && pomodoroActive"
-            class="absolute -right-1.5 -top-0.5 flex h-1.5 w-1.5"
-          >
-            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--success)] opacity-60"></span>
-            <span class="relative inline-flex h-1.5 w-1.5 rounded-full bg-[var(--success)]"></span>
-          </span>
         </span>
         {{ item.name }}
       </button>

@@ -13,11 +13,6 @@ const emit = defineEmits<{
   cancel: []
 }>()
 
-// focus 为只读虚拟列（后端无此字段类型），不应进入编辑；兜底挂载即取消
-if (props.field.type === 'focus') {
-  emit('cancel')
-}
-
 const inputRef = ref<HTMLInputElement | HTMLTextAreaElement | null>(null)
 const rootRef = ref<HTMLElement | null>(null)
 const selectOpen = ref(false)

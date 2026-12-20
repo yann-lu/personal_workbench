@@ -10,7 +10,6 @@ const TYPE_LABELS: Record<FieldType, string> = {
   date: '日期',
   member: '人员',
   checkbox: '勾选',
-  focus: '专注',
 }
 
 export function fieldTypeLabel(type: FieldType): string {

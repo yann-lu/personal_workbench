@@ -1,19 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onMounted } from 'vue'
 import TopBar from './TopBar.vue'
 import Sidebar from './Sidebar.vue'
 import { useProjectStore } from '@/entities/project/store'
 import { useSessionStore } from '@/stores/session'
-import { usePomodoroStore } from '@/stores/pomodoro'
 import { useMediaQuery } from '@vueuse/core'
 import { useUiStore } from '@/stores/ui'
-import { useToastStore } from '@/shared/ui/toast-store'
 
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
 const uiStore = useUiStore()
-const pomodoroStore = usePomodoroStore()
-const toastStore = useToastStore()
 
 const isDesktop = useMediaQuery('(min-width: 1280px)')
 const isTablet = useMediaQuery('(min-width: 768px)')
@@ -21,59 +17,6 @@ const isTablet = useMediaQuery('(min-width: 768px)')
 const collapsed = computed(() => {
   if (!isDesktop.value && isTablet.value) return true
   return uiStore.sidebarCollapsed
-})
-
-// ── 番茄钟自动流转的全局常驻提醒：Toast + 提示音（原 TimerPanel 本地消费迁移至此，页面内外都只播一次）──
-let lastAutoSeq = 0
-watch(
-  () => pomodoroStore.lastAutoEvent,
-  (event) => {
-    if (!event || event.seq === lastAutoSeq) return
-    lastAutoSeq = event.seq
-    if (event.kind === 'focus-complete') {
-      toastStore.success('专注完成，休息一下')
-    } else {
-      toastStore.info('休息结束')
-    }
-    playChime()
-  },
-)
-
-// WebAudio 短提示音：三个上行音符，约 0.5s，无新依赖
-// AudioContext 懒初始化（首次播放时才创建），失败静默
-let audioCtx: AudioContext | null = null
-
-function playChime(): void {
-  try {
-    const Ctor =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!Ctor) return
-    audioCtx ??= new Ctor()
-    if (audioCtx.state === 'suspended') void audioCtx.resume()
-    const startAt = audioCtx.currentTime + 0.02
-    ;[659.25, 830.61, 987.77].forEach((freq, i) => {
-      const osc = audioCtx!.createOscillator()
-      const gain = audioCtx!.createGain()
-      osc.type = 'sine'
-      osc.frequency.value = freq
-      const t0 = startAt + i * 0.13
-      gain.gain.setValueAtTime(0, t0)
-      gain.gain.linearRampToValueAtTime(0.16, t0 + 0.02)
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.4)
-      osc.connect(gain)
-      gain.connect(audioCtx!.destination)
-      osc.start(t0)
-      osc.stop(t0 + 0.45)
-    })
-  } catch {
-    // 音频设备不可用时静默
-  }
-}
-
-onBeforeUnmount(() => {
-  audioCtx?.close().catch(() => {})
-  audioCtx = null
 })
 
 onMounted(async () => {
