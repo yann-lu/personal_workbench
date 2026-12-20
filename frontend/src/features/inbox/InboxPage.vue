@@ -113,7 +113,7 @@ onMounted(() => {
 
 <template>
   <div class="h-full overflow-y-auto">
-    <div class="anim-view w-full px-8 pt-10 pb-10">
+    <div class="page anim-view">
       <header class="mb-5 flex items-baseline gap-3">
         <h1 class="text-[22px] font-bold tracking-tight text-[var(--text-strong)]">收件箱</h1>
         <p class="text-[12.5px] text-[var(--text-muted)]">
@@ -121,13 +121,14 @@ onMounted(() => {
         </p>
       </header>
 
-      <div class="max-w-[560px]">
+      <div class="panel flex items-center gap-3">
         <Input
-          v-model="draft"
+          v-model="draft" class="min-w-0 flex-1"
           placeholder="记一条，回车收进收件箱"
           @keydown.enter="capture"
           @blur="capture"
         />
+        <Button variant="primary" :disabled="!draft.trim() || capturing" @mousedown.prevent @click="capture">收进来</Button>
       </div>
 
       <!-- 加载失败 -->
@@ -142,7 +143,7 @@ onMounted(() => {
 
       <!-- 条目列表：发丝线分行，行内操作悬停出现 -->
       <template v-else-if="inboxStore.items.length > 0">
-        <div class="mt-2">
+        <div class="panel mt-5 divide-y divide-line">
         <div
           v-for="item in inboxStore.items"
           :key="item.id"
@@ -152,7 +153,7 @@ onMounted(() => {
 
           <!-- hover 出现的行内操作 -->
           <div
-            class="flex shrink-0 items-center gap-0.5 pr-1 opacity-0 transition-opacity duration-[var(--dur-micro)] group-hover:opacity-100 group-focus-within:opacity-100"
+            class="flex shrink-0 items-center gap-0.5 pr-1 opacity-80 transition-opacity duration-[var(--dur-micro)] group-hover:opacity-100 group-focus-within:opacity-100"
             :class="convertOpenId === item.id || renameTarget?.id === item.id ? 'opacity-100' : ''"
           >
             <Dropdown
@@ -206,6 +207,7 @@ onMounted(() => {
         </div>
         </div>
       </template>
+      <EmptyState v-else class="mt-5" title="收件箱已清空" hint="先记下临时想法，之后可以转为任意项目的任务。" />
     </div>
 
     <!-- 重命名弹窗 -->
@@ -213,7 +215,7 @@ onMounted(() => {
       <Input v-model="renameValue" @keydown.enter="confirmRename" />
       <template #footer>
         <Button @click="renameTarget = null">取消</Button>
-        <Button variant="primary" @click="confirmRename">保存</Button>
+        <Button variant="primary" :disabled="!renameValue.trim()" @click="confirmRename">保存</Button>
       </template>
     </Dialog>
   </div>

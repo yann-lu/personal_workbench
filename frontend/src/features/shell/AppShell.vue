@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import TopBar from './TopBar.vue'
 import Sidebar from './Sidebar.vue'
 import { useProjectStore } from '@/entities/project/store'
@@ -11,13 +11,15 @@ const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
 const uiStore = useUiStore()
 
-const isDesktop = useMediaQuery('(min-width: 1280px)')
 const isTablet = useMediaQuery('(min-width: 768px)')
+const compact = useMediaQuery('(max-width: 1023px)')
+const collapsed = computed(() => compact.value ? compactCollapsed.value : uiStore.sidebarCollapsed)
+const compactCollapsed = ref(true)
 
-const collapsed = computed(() => {
-  if (!isDesktop.value && isTablet.value) return true
-  return uiStore.sidebarCollapsed
-})
+function toggleSidebar() {
+  if (compact.value) compactCollapsed.value = !compactCollapsed.value
+  else uiStore.toggleSidebar()
+}
 
 onMounted(async () => {
   try {
@@ -30,16 +32,14 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col bg-[var(--bg-app)]">
-    <TopBar />
-    <div class="flex min-h-0 flex-1">
-      <Sidebar :collapsed="collapsed" :mobile="!isTablet" />
-      <main class="relative min-w-0 flex-1 bg-[var(--bg-surface)] max-md:pb-16">
-        <!-- :key 按 depth-0 匹配记录取键：强制跨模块导航走完整的 out-in 替换，规避无 key 时
-             连续导航后 Transition 状态失步导致页面空白（项目页内子路由共享同一 key，不重挂载） -->
+  <div class="flex h-full bg-[var(--bg-app)]">
+    <Sidebar :collapsed="collapsed" :mobile="!isTablet" @toggle="toggleSidebar" />
+    <div class="flex min-w-0 flex-1 flex-col">
+      <TopBar />
+      <main class="relative min-h-0 min-w-0 flex-1 max-md:pb-16">
         <RouterView v-slot="{ Component, route }">
           <Transition name="view">
-            <component :is="Component" :key="route.matched[0]?.path" />
+            <component :is="Component" :key="route.matched[1]?.path" />
           </Transition>
         </RouterView>
       </main>

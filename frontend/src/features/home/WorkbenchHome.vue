@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { AlertTriangle, Check, Inbox, Plus, RefreshCw, Timer } from 'lucide-vue-next'
+import { AlertTriangle, Check, Inbox, Plus, RefreshCw, Folder, CalendarDays, BookOpen, ArrowRight, ClipboardList, Bug, CircleCheck, ListChecks, CornerDownLeft } from 'lucide-vue-next'
 import { fetchToday } from '@/entities/today/api'
 import type { TodayTask } from '@/entities/today/types'
 import { fetchTodayPlan, generatePlan } from '@/entities/plan/api'
@@ -14,6 +14,11 @@ import { useUiStore } from '@/stores/ui'
 import { useToastStore } from '@/shared/ui/toast-store'
 import { workbenchApi, type Requirement, type Issue } from '@/entities/workbench/api'
 import { getDesktopBridge, type LocalHit } from '@/shared/lib/desktop'
+import Landscape from '@/shared/ui/Landscape.vue'
+import Skeleton from '@/shared/ui/Skeleton.vue'
+import { useSessionStore } from '@/stores/session'
+
+const session = useSessionStore()
 const inboxStore = useInboxStore()
 const projectStore = useProjectStore()
 const uiStore = useUiStore()
@@ -38,7 +43,6 @@ const recentProject = computed(() => {
   return recentId ? projectStore.getById(recentId) : projectStore.active[0] ?? null
 })
 
-const ready = ref(false)
 const overdue = ref<TodayTask[]>([])
 const todayTasks = ref<TodayTask[]>([])
 const completing = new Set<string>()
@@ -83,7 +87,6 @@ function openTask(task: TodayTask): void {
 
 /* ---------- 今日计划（定时任务生成） ---------- */
 
-const planReady = ref(false)
 const plan = ref<TodayPlanData | null>(null)
 const regenerating = ref(false)
 
@@ -150,83 +153,90 @@ async function capture(): Promise<void> {
   }
 }
 
-onMounted(async () => {
-  workbenchApi.requirements().then((items) => { requirements.value = items.slice(0, 4) }).catch(() => {})
-  workbenchApi.issues().then((items) => {
-    followUps.value = items.filter((item) => item.status !== 'resolved').slice(0, 4)
-  }).catch(() => {})
-  bridge?.localRecent().then((items) => { recentNotes.value = items.slice(0, 4) }).catch(() => {})
-  inboxStore.fetch().catch(() => {})
-  fetchTodayPlan()
-    .then((data) => {
-      plan.value = data
-    })
-    .catch(() => {})
-    .finally(() => {
-      planReady.value = true
-    })
-  try {
-    const data = await fetchToday()
-    overdue.value = data.overdue
-    todayTasks.value = data.today
-  } catch {
-    // 任务列表区域以失败态承接
-  } finally {
-    ready.value = true
-  }
-})
+const failed = ref(false)
+const loading = ref(false)
+async function load() {
+  if (loading.value) return
+  loading.value = true
+  failed.value = false
+  const results = await Promise.allSettled([
+    workbenchApi.requirements().then(items => { requirements.value = items.slice(0, 4) }),
+    workbenchApi.issues().then(items => { followUps.value = items.filter(item => item.status !== 'resolved').slice(0, 4) }),
+    bridge?.localRecent().then(items => { recentNotes.value = items.slice(0, 4) }),
+    inboxStore.fetch(),
+    fetchTodayPlan().then(data => { plan.value = data }),
+    fetchToday().then(data => {
+      overdue.value = data.overdue
+      todayTasks.value = data.today
+    }),
+  ])
+  failed.value = results.some(result => result.status === 'rejected')
+  loading.value = false
+}
+
+onMounted(load)
 </script>
 
 <template>
   <div class="h-full overflow-y-auto">
-    <div class="anim-view mx-auto flex min-h-full max-w-[1000px] flex-col px-6 pt-10 pb-10 md:px-10">
-      <!-- 问候 + 日期 -->
-      <header class="mb-8" style="animation-delay: 0ms">
-        <p class="text-[13px] font-medium text-[var(--text-muted)]">{{ greeting }}</p>
-        <h1 class="mt-1 text-[26px] font-extrabold leading-tight tracking-tight text-[var(--text-strong)]">
-          {{ dateLabel }}
-        </h1>
+    <div class="page anim-view">
+      <header class="welcome relative isolate flex min-h-[160px] flex-col justify-center overflow-hidden rounded-2xl bg-[var(--sky)] px-7 sm:px-9">
+        <Landscape class="absolute right-0 bottom-0 -z-10 h-full max-w-[66%] max-sm:opacity-35"/>
+        <div class="mb-2 flex items-center gap-2 text-[13px] font-medium text-muted">
+          <CalendarDays :size="15" />{{ dateLabel }}
+        </div>
+        <h1 class="truncate sm:max-w-[48%]">{{ greeting }}，{{ session.user?.nickname || session.user?.username }}</h1>
+        <div class="mt-3 flex flex-wrap gap-4 text-[13px]">
+          <button class="hover:underline" @click="router.push('/today')">到期与逾期 <b>{{ loading || failed ? '—' : remaining }}</b></button>
+          <button class="hover:underline" @click="router.push('/inbox')">待整理 <b>{{ inboxStore.loaded ? inboxStore.count : '—' }}</b></button>
+        </div>
       </header>
-
-      <section class="mb-7 grid gap-3 md:grid-cols-3">
-        <div class="rounded-xl border border-[var(--border)] p-4"><div class="mb-2 flex items-center justify-between"><h2 class="font-semibold">正在处理的需求</h2><button class="text-xs text-[var(--accent)]" @click="router.push('/requirements')">查看全部</button></div><button v-for="item in requirements" :key="item.taskId" class="mb-2 block w-full text-left text-sm hover:text-[var(--accent)]" @click="router.push(`/requirements/${item.taskId}`)"><strong>{{ item.title }}</strong><span class="block truncate text-xs text-[var(--text-muted)]">下一步：{{ item.nextStep || '待补充' }}</span></button><p v-if="!requirements.length" class="text-xs text-[var(--text-muted)]">暂无需求任务</p></div>
-        <div class="rounded-xl border border-[var(--border)] p-4"><div class="mb-2 flex items-center justify-between"><h2 class="font-semibold">待跟进问题</h2><button class="text-xs text-[var(--accent)]" @click="router.push('/issues')">查看全部</button></div><button v-for="item in followUps" :key="item.id" class="mb-2 block w-full text-left text-sm hover:text-[var(--accent)]" @click="router.push('/issues')"><strong>{{ item.title }}</strong><span class="block truncate text-xs text-[var(--text-muted)]">下一步：{{ item.reviewAction || item.resolution || '继续排查' }}</span></button><p v-if="!followUps.length" class="text-xs text-[var(--text-muted)]">暂无待跟进问题</p></div>
-        <div class="rounded-xl border border-[var(--border)] p-4"><div class="mb-2 flex items-center justify-between"><h2 class="font-semibold">最近本地笔记</h2><button class="text-xs text-[var(--accent)]" @click="router.push('/local-library')">目录管理</button></div><template v-if="bridge"><button v-for="item in recentNotes" :key="item.id" class="mb-2 block w-full truncate text-left text-sm hover:text-[var(--accent)]" @click="openNote(item.id)">{{ item.title }}</button><p v-if="!recentNotes.length" class="text-xs text-[var(--text-muted)]">尚无授权笔记</p></template><p v-else class="text-xs text-[var(--text-muted)]">本地资料仅在桌面端可检索</p></div>
-      </section>
-
-      <div class="grid min-h-0 flex-1 grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_296px]">
-        <!-- 今日任务主列 -->
-        <section class="min-w-0">
-          <!-- 今日计划：定时任务 9:00/19:00 生成，缺失时后端懒生成 -->
-          <section
-            v-if="planReady && morningPlan"
-            class="anim-view mb-6 rounded-[12px] bg-[var(--bg-subtle)] p-4"
-          >
-            <div class="mb-2.5 flex items-center gap-2">
-              <h2 class="text-[12.5px] font-bold text-[var(--text-strong)]">今日计划</h2>
-              <span class="text-[11.5px] text-[var(--text-faint)]">
-                {{
-                  morningPlan.content.weekend
-                    ? '周末 · 只推非工作'
-                    : `工作日 · 非工作 ${planPicks.length} 条`
-                }}
-              </span>
-              <span class="ml-auto text-[11.5px] text-[var(--text-faint)]">
-                {{ planGeneratedAt(morningPlan.generatedAt) }}
-              </span>
-              <button
-                class="inline-flex items-center gap-1 text-[12px] font-medium text-[var(--accent)] hover:underline"
-                @click="regeneratePlan"
-              >
-                <RefreshCw :size="12" :class="regenerating ? 'animate-spin' : ''" />
-                重新生成
-              </button>
-            </div>
-
-            <div
+      <div v-if="loading" class="panel space-y-6" role="status" aria-label="加载工作台">
+        <Skeleton v-for="i in 5" :key="i" :width="i % 2 ? '70%' : '90%'" />
+      </div>
+      <template v-else>
+        <p v-if="failed" role="alert" class="mb-4">部分信息未能加载，当前内容可能不完整。<button @click="load">重试</button></p>
+        <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(275px,1fr)]">
+          <div class="grid min-w-0 gap-5">
+            <section class="panel">
+              <div class="section-title">
+                <ListChecks :size="20"/><h2>今日任务</h2>
+                <button @click="router.push('/today')">全部任务 <ArrowRight :size="14"/></button>
+              </div>
+              <div v-if="!remaining && !failed" class="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-app p-4">
+                <CircleCheck class="text-accent" :size="24"/>
+                <div class="flex-1 basis-44">
+                  <h3 class="text-sm font-semibold">今天没有到期的任务</h3>
+                  <p class="mt-1 text-xs text-muted">可以继续推进项目，或整理收件箱。</p>
+                </div>
+                <button v-if="recentProject" class="max-w-full truncate rounded-lg bg-accent px-3 py-2 text-[13px] font-medium text-accent-contrast hover:bg-accent-hover"
+                  @click="router.push('/p/' + recentProject.id)">继续「{{ recentProject.name }}」</button>
+              </div>
+              <template v-for="list in [overdue, todayTasks]" :key="list === overdue ? 'late' : 'today'">
+                <TransitionGroup name="task-row" tag="div">
+                  <div v-for="task in list" :key="task.id" class="flex h-12 items-center gap-3 border-t border-line">
+                    <button class="flex size-5 shrink-0 items-center justify-center rounded-full border border-line-strong text-transparent hover:border-accent hover:text-accent"
+                      title="标记完成" :aria-label="'完成 ' + task.title" @click="complete(task, list)">
+                      <Check :size="11" :stroke-width="3" :class="doneIds.includes(task.id) ? 'check-pop text-accent' : ''" />
+                    </button>
+                    <button class="min-w-0 flex-1 truncate text-left hover:text-accent" :title="task.title" @click="openTask(task)">{{ task.title }}</button>
+                    <span class="text-xs" :class="list === overdue ? 'text-danger' : 'text-muted'">{{ list === overdue ? '逾期' : '今天' }}</span>
+                  </div>
+                </TransitionGroup>
+              </template>
+              <div class="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+                <h3>今日计划</h3>
+                <span v-if="morningPlan" class="text-xs text-muted">
+                  {{ morningPlan.content.weekend ? '周末' : '工作日' }} · {{ planPicks.length }} 条 · {{ planGeneratedAt(morningPlan.generatedAt) }}
+                </span>
+                <button class="more-link" :disabled="regenerating" @click="regeneratePlan">
+                  <RefreshCw :size="14" :class="{ 'animate-spin': regenerating }" />{{ morningPlan ? '重新生成' : '生成计划' }}
+                </button>
+              </div>
+            <button
               v-for="pick in planPicks"
               :key="pick.taskId"
-              class="-mx-2 flex h-9 cursor-pointer items-center gap-2.5 rounded-[8px] px-2 transition-colors duration-[var(--dur-micro)] hover:bg-[var(--bg-hover)]"
+              class="w-full text-left flex h-10 cursor-pointer items-center gap-2.5 rounded-[8px] px-2 transition-colors duration-[var(--dur-micro)] hover:bg-[var(--bg-hover)]"
               @click="openPick(pick)"
             >
               <span
@@ -246,7 +256,7 @@ onMounted(async () => {
               >
                 {{ pick.reason }}
               </span>
-            </div>
+            </button>
 
             <!-- 工作区：只有工作日出现，条数不固定、由用户自己维护 -->
             <div v-if="planWork" class="mt-2.5 border-t border-[var(--border)] pt-2.5">
@@ -280,9 +290,9 @@ onMounted(async () => {
               </span>
             </p>
 
-            <!-- 今晚聚焦（19:00 后生成） -->
+            <!-- 晚间回顾（19:00 后生成） -->
             <div v-if="eveningPlan" class="mt-2.5 border-t border-[var(--border)] pt-2.5">
-              <span class="text-[12px] font-bold text-[var(--text-strong)]">今晚聚焦</span>
+              <span class="text-[12px] font-bold text-[var(--text-strong)]">晚间回顾</span>
               <p
                 v-if="eveningPlan.content.allDone"
                 class="mt-1 text-[12.5px] text-[var(--text-muted)]"
@@ -300,122 +310,74 @@ onMounted(async () => {
                 今日到期 {{ planStatsLabel }}
               </p>
             </div>
-          </section>
 
-          <template v-if="!ready">
-            <div class="space-y-0" aria-hidden="true">
-              <div v-for="i in 5" :key="i" class="h-12 animate-pulse border-b border-[var(--border)]" />
-            </div>
-          </template>
-
-          <template v-else>
-            <div v-if="overdue.length > 0" class="flex items-center gap-2 pb-2 text-[12px] font-bold">
-              <span class="text-[var(--danger)]">逾期</span>
-              <span class="tnum font-semibold text-[var(--danger)]">{{ overdue.length }}</span>
-            </div>
-            <TransitionGroup name="task-row" tag="div">
-              <div
-                v-for="task in overdue"
-                :key="`o-${task.id}`"
-                class="group -mx-3 flex h-12 items-center gap-3 rounded-[8px] px-3 transition-colors duration-[var(--dur-micro)] hover:bg-[var(--bg-hover)]"
-              >
-                <button
-                  class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors duration-[var(--dur-micro)]"
-                  :class="doneIds.includes(task.id) ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-contrast)]' : 'border-[var(--border-strong)] text-transparent hover:border-[var(--accent)] hover:text-[var(--accent)]'"
-                  title="标记完成"
-                  @click="complete(task, overdue)"
-                >
-                  <Check :size="11" :stroke-width="3" :class="doneIds.includes(task.id) ? 'check-pop' : ''" />
-                </button>
-                <button class="min-w-0 flex-1 truncate text-left text-[13.5px] text-[var(--text-strong)]" @click="openTask(task)">
-                  {{ task.title }}
-                </button>
-                <span class="shrink-0 rounded-full bg-[var(--tag-red-soft)] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--tag-red-text)]">逾期</span>
+            </section>
+            <section class="panel">
+              <div class="section-title">
+                <Bug :size="18" style="color:var(--tag-orange-solid)" /><h2>待跟进问题</h2>
+                <button @click="router.push('/issues')">查看全部 <ArrowRight :size="14" /></button>
               </div>
-            </TransitionGroup>
-
-            <div v-if="todayTasks.length > 0" class="flex items-center gap-2 pb-2 text-[12px] font-bold" :class="overdue.length > 0 ? 'pt-5' : ''">
-              <span class="text-[var(--text-strong)]">今日</span>
-              <span class="tnum font-semibold text-[var(--text-muted)]">{{ todayTasks.length }}</span>
-            </div>
-            <TransitionGroup v-if="todayTasks.length > 0" name="task-row" tag="div">
-              <div
-                v-for="task in todayTasks"
-                :key="`t-${task.id}`"
-                class="group -mx-3 flex h-12 items-center gap-3 rounded-[8px] px-3 transition-colors duration-[var(--dur-micro)] hover:bg-[var(--bg-hover)]"
-              >
-                <button
-                  class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors duration-[var(--dur-micro)]"
-                  :class="doneIds.includes(task.id) ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-contrast)]' : 'border-[var(--border-strong)] text-transparent hover:border-[var(--accent)] hover:text-[var(--accent)]'"
-                  title="标记完成"
-                  @click="complete(task, todayTasks)"
-                >
-                  <Check :size="11" :stroke-width="3" :class="doneIds.includes(task.id) ? 'check-pop' : ''" />
-                </button>
-                <button class="min-w-0 flex-1 truncate text-left text-[13.5px] text-[var(--text-strong)]" @click="openTask(task)">
-                  {{ task.title }}
-                </button>
-                <span class="shrink-0 text-[12px] text-[var(--text-faint)]">今天</span>
-              </div>
-            </TransitionGroup>
-
-            <div
-              v-if="remaining === 0"
-              class="mt-1 rounded-[12px] border border-dashed border-[var(--border-strong)] px-5 py-7"
-            >
-              <p class="text-[14.5px] font-semibold text-[var(--text-strong)]">今天没有到期的任务</p>
-              <p class="mt-1 text-[13px] leading-relaxed text-[var(--text-muted)]">
-                去收件箱整理随手记，或继续推进手头的项目。
-              </p>
-              <div class="mt-4 flex flex-wrap gap-2">
-                <button
-                  class="inline-flex h-8 items-center gap-1.5 rounded-[8px] bg-[var(--accent)] px-3 text-[12.5px] font-semibold text-[var(--accent-contrast)] transition-all duration-[var(--dur-micro)] ease-[var(--ease-micro)] hover:bg-[var(--accent-hover)] active:scale-[0.98]"
-                  @click="router.push('/inbox')"
-                >
-                  <Inbox :size="14" />
-                  打开收件箱
-                </button>
-                <button
-                  v-if="recentProject"
-                  class="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-[var(--control-border)] bg-[var(--bg-surface)] px-3 text-[12.5px] font-medium text-[var(--text)] transition-colors duration-[var(--dur-micro)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
-                  @click="router.push(`/p/${recentProject.id}`)"
-                >
-                  <Timer :size="14" class="text-[var(--text-muted)]" />
-                  继续「{{ recentProject.name }}」
-                </button>
-              </div>
-            </div>
-          </template>
-        </section>
-
-        <!-- 右栏速览：tinted 卡片制造层次 -->
-        <aside class="flex min-w-0 flex-col gap-4">
-          <section class="rounded-[12px] bg-[var(--bg-subtle)] p-4">
-            <div class="mb-2 flex items-center">
-              <h2 class="text-[12.5px] font-bold text-[var(--text-strong)]">收件箱</h2>
-              <span
-                v-if="inboxStore.count > 0"
-                class="tnum ml-1.5 text-[11.5px] font-semibold text-[var(--text-faint)]"
-              >{{ inboxStore.count }}</span>
-              <button class="ml-auto text-[12px] font-medium text-[var(--accent)] hover:underline" @click="router.push('/inbox')">
-                全部
+              <button v-for="item in followUps" :key="item.id" class="summary-row" @click="router.push('/issues')">
+                <strong>{{ item.title }}</strong>
+                <span>{{ item.systemName || '未分类' }} · 下一步 {{ item.reviewAction || item.resolution || '继续排查' }}</span>
               </button>
-            </div>
-            <p v-for="item in inboxStore.items.slice(0, 4)" :key="item.id" class="truncate py-1 text-[13px] text-[var(--text)]">
-              {{ item.title }}
-            </p>
-            <div class="mt-2 flex items-center gap-2">
-              <Plus :size="13" class="shrink-0 text-[var(--text-faint)]" />
-              <input
-                v-model="draft"
-                class="h-7 w-full border-b border-[var(--border-strong)] bg-transparent text-[13px] outline-none transition-colors placeholder:text-[var(--text-faint)] focus:border-[var(--accent)]"
-                placeholder="速记一条，回车保存"
-                @keydown.enter="capture"
-              />
-            </div>
-          </section>
-        </aside>
-      </div>
+              <p v-if="!followUps.length && !failed" class="text-[13px] text-muted">暂无待跟进问题</p>
+            </section>
+            <section class="panel">
+              <div class="section-title">
+                <ClipboardList :size="18" style="color:var(--tag-blue-solid)" /><h2>近期需求</h2>
+                <button @click="router.push('/requirements')">查看全部 <ArrowRight :size="14" /></button>
+              </div>
+              <button v-for="item in requirements" :key="item.taskId" class="summary-row" @click="router.push('/requirements/' + item.taskId)">
+                <strong>{{ item.title }}</strong>
+                <span>下一步 {{ item.nextStep || '待补充' }}</span>
+              </button>
+              <button v-if="!requirements.length && !failed" class="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong py-4 text-[13px] text-muted hover:text-accent"
+                @click="router.push('/requirements?new=1')"><Plus :size="15"/>记录第一条需求</button>
+            </section>
+          </div>
+          <aside class="grid min-w-0 gap-5">
+            <section class="panel">
+              <div class="section-title">
+                <Inbox :size="18"/><h2>收件箱</h2>
+                <button @click="router.push('/inbox')">整理 <ArrowRight :size="14"/></button>
+              </div>
+              <p v-for="item in inboxStore.items.slice(0, 4)" :key="item.id" class="mb-2 truncate" :title="item.title">{{ item.title }}</p>
+              <form class="flex items-center gap-2 rounded-lg border border-line-strong px-3 focus-within:border-accent" @submit.prevent="capture">
+                <Plus :size="15" class="text-muted"/>
+                <input v-model="draft" class="h-11 min-w-0 flex-1 bg-transparent text-[13px] outline-none focus:shadow-none" placeholder="速记一条，回车保存" />
+                <button aria-label="保存速记" :disabled="capturing || !draft.trim()" class="rounded-md bg-accent p-1 text-accent-contrast disabled:bg-subtle disabled:text-muted"><CornerDownLeft :size="14"/></button>
+              </form>
+            </section>
+            <section class="panel">
+              <div class="section-title"><Folder :size="18"/><h2>我的项目</h2></div>
+              <button v-for="project in projectStore.active" :key="project.id" class="project-link" @click="router.push('/p/' + project.id)">
+                <span class="size-2 rounded-full" :style="{ background: planDotColor(project.id) }" />
+                <span class="flex-1 truncate text-left">{{ project.name }}</span><ArrowRight :size="14" class="text-faint"/>
+              </button>
+              <p v-if="!projectStore.active.length" class="text-[13px] text-muted"><span class="hidden md:inline">展开侧栏，点击项目旁的加号。</span><span class="md:hidden">点击底栏「更多」新建项目。</span></p>
+            </section>
+            <section class="panel">
+              <div class="section-title">
+                <BookOpen :size="18"/><h2>本地笔记</h2>
+                <button @click="router.push('/local-library')">目录管理 <ArrowRight :size="14"/></button>
+              </div>
+              <button v-for="item in recentNotes" :key="item.id" class="summary-row" @click="openNote(item.id)">{{ item.title }}</button>
+              <p v-if="!recentNotes.length" class="text-[13px] text-muted">{{ bridge ? '尚无授权笔记' : '请在桌面端检索已授权的笔记。' }}</p>
+            </section>
+          </aside>
+        </div>
+      </template>
     </div>
   </div>
 </template>
+
+<style scoped>
+.welcome h1 { font-size: clamp(24px, 2.2vw, 32px); }
+.welcome b { margin-left: 3px; font-size: 16px; color: var(--text-strong); }
+.summary-row, .project-link { width: 100%; display: flex; gap: 12px; align-items: center; padding: 10px 0; }
+.summary-row { flex-direction: column; text-align: left; align-items: start; gap: 6px; }
+.summary-row span { font-size: 13px; color: var(--text-muted); }
+.summary-row + .summary-row, .project-link + .project-link { border-top: 1px solid var(--border); }
+.summary-row:hover, .project-link:hover { color: var(--accent); }
+</style>

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EmptyState from '@/shared/ui/EmptyState.vue'
+import Skeleton from '@/shared/ui/Skeleton.vue'
+import { Plus, SlidersHorizontal, RotateCcw } from 'lucide-vue-next'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '@/entities/project/store'
@@ -22,6 +25,7 @@ const total = ref(0)
 const page = ref(1)
 const loading = ref(false)
 const error = ref('')
+const saving = ref(false)
 const projectId = ref<number | ''>('')
 const keyword = ref('')
 const detail = ref<RequirementDetail | null>(null)
@@ -29,6 +33,9 @@ const detailLoading = ref(false)
 
 type ViewMode = 'list' | 'detail' | 'create' | 'edit'
 const viewMode = ref<ViewMode>('list')
+const viewport = ref<HTMLElement>()
+watch(viewMode, () => viewport.value?.scrollTo({ top: 0 }))
+
 const editingTaskId = ref<number | null>(null)
 const localQuery = ref('')
 const localHits = ref<LocalHit[]>([])
@@ -96,17 +103,21 @@ async function openDetail(taskId: number) {
   detailLoading.value = true
   error.value = ''
   try {
-    detail.value = await workbenchApi.requirementDetail(taskId)
+    const result = await workbenchApi.requirementDetail(taskId)
+    if (editingTaskId.value !== taskId) return
+    detail.value = result
     void router.replace({ name: 'requirements', params: { taskId: String(taskId) } })
   } catch {
+    if (editingTaskId.value !== taskId) return
     error.value = '详情加载失败'
     detail.value = null
   } finally {
-    detailLoading.value = false
+    if (editingTaskId.value === taskId) detailLoading.value = false
   }
 }
 
 function returnToList() {
+  error.value = ''
   viewMode.value = 'list'
   editingTaskId.value = null
   detail.value = null
@@ -118,11 +129,13 @@ function returnToList() {
     delete next.new
     void router.replace({ query: next })
   } else if (route.params.taskId) {
-    void router.replace({ name: 'requirements' })
+    void router.replace({ name: 'requirements', params: { taskId: '' } })
   }
+  void load()
 }
 
 function beginCreate() {
+  error.value = ''
   viewMode.value = 'create'
   editingTaskId.value = null
   detail.value = null
@@ -148,20 +161,21 @@ async function beginEditFromDetail() {
 }
 
 async function save() {
+  if (saving.value) return
+  saving.value = true
   error.value = ''
   try {
     if (viewMode.value === 'edit' && editingTaskId.value) {
       await workbenchApi.updateRequirementFull(editingTaskId.value, draft.value)
       await openDetail(editingTaskId.value)
-      viewMode.value = 'detail'
     } else {
       const created = await workbenchApi.createRequirement(draft.value)
-      returnToList()
-      await load()
       await openDetail(created.taskId)
     }
   } catch (e) {
     error.value = e instanceof Error ? e.message : '保存失败'
+  } finally {
+    saving.value = false
   }
 }
 
@@ -172,6 +186,13 @@ async function findLocal() {
   } catch {
     error.value = '本地索引不可用'
   }
+}
+
+const hasFilters = computed(() => Boolean(projectId.value || keyword.value))
+
+function resetFilters() {
+  projectId.value = keyword.value = ''
+  applyFilters()
 }
 
 function applyFilters() {
@@ -194,41 +215,48 @@ function goNext() {
 watch(
   () => route.params.taskId,
   (id) => {
-    if (id && viewMode.value === 'list') {
+    if (!id && viewMode.value === 'detail') returnToList()
+    else if (id && viewMode.value === 'list') {
       void openDetail(Number(id))
     }
   },
 )
 
 onMounted(async () => {
-  await projects.load()
-  if (route.query.new === '1') beginCreate()
-  else if (route.params.taskId) await openDetail(Number(route.params.taskId))
+  try {
+    await projects.load()
+  } catch {
+    error.value = '项目加载失败，请刷新后重试'
+    return
+  }
+  if (route.query.new === '1') {
+    beginCreate()
+  } else if (route.params.taskId) await openDetail(Number(route.params.taskId))
   else void load()
 })
 </script>
 
 <template>
-  <main class="h-full overflow-y-auto p-4 text-[var(--text)] sm:p-6">
-    <div class="mx-auto max-w-[1000px] space-y-6">
-      <header class="flex flex-wrap items-start justify-between gap-3">
+  <div ref="viewport" class="h-full overflow-y-auto">
+    <div class="page records space-y-5">
+      <header class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 class="text-2xl font-bold">需求任务</h1>
-          <p class="text-sm text-[var(--text-muted)]">复用现有任务与状态；AI 可通过 MCP/CLI 写入公司需求链接与结构化说明。</p>
+          <p class="text-sm text-[var(--text-muted)]">与项目任务共享状态，支持通过 AI 助手录入需求。</p>
         </div>
         <button
           v-if="!showingForm && !showingDetail"
           class="rounded bg-[var(--accent)] px-4 py-2 text-sm text-[var(--accent-contrast)]"
           @click="beginCreate"
         >
-          新增需求
+          <Plus :size="16" />新增需求
         </button>
       </header>
 
-      <p v-if="error" role="alert" class="text-[var(--danger)]">{{ error }}</p>
+      <p v-if="error && !showingForm" role="alert" class="text-[var(--danger)]">{{ error }}</p>
 
       <template v-if="viewMode === 'list'">
-        <div class="flex flex-wrap gap-2">
+        <form class="panel filters" @submit.prevent="applyFilters">
           <select v-model="projectId" aria-label="筛选项目" class="rounded border p-2 bg-[var(--bg-surface)]">
             <option value="">全部项目</option>
             <option v-for="p in projects.active" :key="p.id" :value="Number(p.id)">{{ p.name }}</option>
@@ -239,31 +267,54 @@ onMounted(async () => {
             aria-label="关键词"
             class="min-w-[10rem] flex-1 rounded border p-2 bg-[var(--bg-surface)]"
           />
-          <button class="rounded border px-3 py-2" :disabled="listInFlight" @click="applyFilters">筛选</button>
-        </div>
+          <button class="rounded border px-4" :disabled="listInFlight" type="submit">
+            <SlidersHorizontal :size="15" />筛选
+          </button>
+          <button
+            v-if="hasFilters"
+            type="button"
+            class="rounded border px-3"
+            :disabled="listInFlight"
+            @click="resetFilters"
+          >
+            <RotateCcw :size="14" />重置
+          </button>
+        </form>
 
-        <section class="space-y-3">
+        <section class="panel space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="font-semibold">需求列表</h2>
             <span class="text-xs text-[var(--text-muted)]">{{ pageLabel }}</span>
           </div>
-          <p v-if="loading" class="text-sm text-[var(--text-muted)]">加载中…</p>
-          <p
+          <div v-if="loading" role="status" aria-label="正在加载" class="space-y-5 py-4">
+            <Skeleton v-for="i in 4" :key="i" :width="i % 2 ? '76%' : '95%'" />
+          </div>
+          <button v-else-if="error && !rows.length" class="text-accent" @click="load">重新加载</button>
+          <EmptyState
             v-else-if="!rows.length"
-            class="rounded-xl border border-dashed border-[var(--border)] p-6 text-center text-sm text-[var(--text-muted)]"
-          >
-            暂无需求。可点击「新增需求」或由 AI 助手记录。
-          </p>
+            class="border-none shadow-none"
+            :variant="hasFilters ? 'filter' : 'empty'"
+            :title="hasFilters ? '没有匹配的记录' : '暂无需求记录'"
+            :hint="hasFilters ? '试试更宽的筛选条件。' : '可以手动添加，也可以通过 AI 助手录入。'"
+            :cta="hasFilters ? '清除筛选' : '新增需求'"
+            @action="hasFilters ? resetFilters() : beginCreate()"
+          />
+
           <article
             v-for="item in rows"
             v-else
             :key="item.taskId"
-            class="cursor-pointer rounded-xl border border-[var(--border)] p-4 hover:border-[var(--accent)]"
+            class="record-row cursor-pointer hover:text-accent"
+            tabindex="0"
+            role="button"
+            @keydown.enter="openDetail(item.taskId)"
             @click="openDetail(item.taskId)"
           >
             <h3 class="font-semibold text-[var(--accent)]">{{ item.title }}</h3>
             <p class="mt-1 text-sm text-[var(--text-muted)]">
-              {{ item.projectName }} · {{ item.statusName || '状态未设' }} · 下一步：{{ item.nextStep || '待补充' }}
+              {{ item.projectName }} · {{ item.statusName || '状态未设' }} · 下一步：{{
+                item.nextStep || '待补充'
+              }}
             </p>
           </article>
           <div
@@ -272,7 +323,11 @@ onMounted(async () => {
           >
             <span class="text-xs text-[var(--text-muted)]">{{ pageLabel }}</span>
             <div class="flex gap-2">
-              <button class="rounded border px-3 py-1.5 text-sm" :disabled="page <= 1 || listInFlight" @click="goPrev">
+              <button
+                class="rounded border px-3 py-1.5 text-sm"
+                :disabled="page <= 1 || listInFlight"
+                @click="goPrev"
+              >
                 上一页
               </button>
               <button
@@ -287,10 +342,10 @@ onMounted(async () => {
         </section>
       </template>
 
-      <section v-else-if="showingDetail" class="space-y-4 rounded-xl border border-[var(--border)] p-4">
+      <section v-else-if="showingDetail" class="record-detail space-y-4 panel">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <button class="text-sm text-[var(--text-muted)]" @click="returnToList">← 返回列表</button>
-          <div class="flex gap-2">
+          <div v-if="detail && !detailLoading" class="flex gap-2">
             <button class="rounded border px-3 py-1.5 text-sm" @click="beginEditFromDetail">编辑</button>
             <a
               v-if="detail?.requirementUrl"
@@ -302,7 +357,10 @@ onMounted(async () => {
             >
           </div>
         </div>
-        <p v-if="detailLoading" class="text-sm text-[var(--text-muted)]">加载详情…</p>
+        <Skeleton v-if="detailLoading" height="100px" />
+        <button v-else-if="error && editingTaskId" class="text-accent" @click="openDetail(editingTaskId)">
+          重新加载
+        </button>
         <template v-else-if="detail">
           <h2 class="text-xl font-bold">{{ detail.title }}</h2>
           <p class="text-sm text-[var(--text-muted)]">
@@ -363,48 +421,104 @@ onMounted(async () => {
         </template>
       </section>
 
-      <section v-else class="rounded-xl border border-[var(--border)] p-4">
-        <div class="mb-3 flex items-center justify-between gap-2">
+      <section v-else class="panel">
+        <div class="mb-5 flex items-center justify-between gap-2 border-b border-line pb-4">
           <h2 class="font-semibold">{{ viewMode === 'edit' ? '编辑需求' : '新增需求' }}</h2>
-          <button class="text-sm text-[var(--text-muted)]" @click="returnToList">取消</button>
+          <button class="text-sm text-[var(--text-muted)]" :disabled="saving" @click="returnToList">取消</button>
         </div>
-        <div class="grid gap-3 md:grid-cols-2">
-          <select
-            v-model.number="draft.projectId"
-            aria-label="所属项目"
-            class="rounded border p-2 bg-[var(--bg-surface)]"
-            :disabled="viewMode === 'edit'"
-          >
-            <option :value="0">选择项目</option>
-            <option v-for="p in projects.active" :key="p.id" :value="Number(p.id)">{{ p.name }}</option>
-          </select>
-          <input v-model="draft.title" placeholder="需求标题" aria-label="标题" class="rounded border p-2 bg-[var(--bg-surface)]" />
-          <textarea v-model="draft.background" placeholder="背景" aria-label="背景" class="rounded border p-2 bg-[var(--bg-surface)]" />
-          <textarea v-model="draft.goal" placeholder="目标" aria-label="目标" class="rounded border p-2 bg-[var(--bg-surface)]" />
-          <textarea v-model="draft.acceptance" placeholder="验收条件" aria-label="验收条件" class="rounded border p-2 bg-[var(--bg-surface)]" />
-          <textarea v-model="draft.nextStep" placeholder="下一步" aria-label="下一步" class="rounded border p-2 bg-[var(--bg-surface)]" />
-          <textarea
-            v-model="draft.relatedDocs"
-            placeholder="关联文档（标题或链接摘要）"
-            aria-label="关联文档"
-            class="md:col-span-2 rounded border p-2 bg-[var(--bg-surface)]"
-          />
-          <input
-            v-model="draft.externalUrl"
-            placeholder="外部需求链接（HTTPS；AI 通道可存 http）"
-            aria-label="需求链接"
-            class="md:col-span-2 rounded border p-2 bg-[var(--bg-surface)]"
-          />
-          <input
-            v-model="draft.statusOptionId"
-            placeholder="状态选项 id（可选，与项目看板一致）"
-            aria-label="状态选项"
-            class="rounded border p-2 bg-[var(--bg-surface)]"
-          />
+        <div class="editor-grid">
+          <label
+            >所属项目 *
+            <select
+              v-model.number="draft.projectId"
+              aria-label="所属项目"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+              :disabled="viewMode === 'edit'"
+            >
+              <option :value="0">选择项目</option>
+              <option v-for="p in projects.active" :key="p.id" :value="Number(p.id)">{{ p.name }}</option>
+            </select>
+          </label>
+          <label
+            >标题 *
+            <input
+              v-model="draft.title"
+              placeholder="需求标题"
+              aria-label="标题"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label
+            >背景
+            <textarea
+              v-model="draft.background"
+              placeholder="背景"
+              aria-label="背景"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label
+            >目标
+            <textarea
+              v-model="draft.goal"
+              placeholder="目标"
+              aria-label="目标"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label
+            >验收条件
+            <textarea
+              v-model="draft.acceptance"
+              placeholder="验收条件"
+              aria-label="验收条件"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label
+            >下一步
+            <textarea
+              v-model="draft.nextStep"
+              placeholder="下一步"
+              aria-label="下一步"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label class="md:col-span-2"
+            >关联文档
+            <textarea
+              v-model="draft.relatedDocs"
+              placeholder="关联文档（标题或链接摘要）"
+              aria-label="关联文档"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label class="md:col-span-2"
+            >需求链接
+            <input
+              v-model="draft.externalUrl"
+              placeholder="外部需求链接（HTTPS；AI 通道可存 http）"
+              aria-label="需求链接"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label
+            >状态选项
+            <input
+              v-model="draft.statusOptionId"
+              placeholder="状态选项 id（可选，与项目看板一致）"
+              aria-label="状态选项"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
         </div>
         <div v-if="bridge" class="mt-3 space-y-2">
           <div class="flex gap-2">
-            <input v-model="localQuery" placeholder="搜索本地笔记" class="flex-1 rounded border p-2 bg-[var(--bg-surface)]" />
+            <input
+              v-model="localQuery"
+              placeholder="搜索本地笔记"
+              class="flex-1 rounded border p-2 bg-[var(--bg-surface)]"
+            />
             <button class="rounded border px-3" @click="findLocal">查找</button>
           </div>
           <button
@@ -417,17 +531,21 @@ onMounted(async () => {
           </button>
         </div>
         <p class="mt-3 text-xs text-[var(--text-muted)]">请勿在云端填写令牌、客户数据或本机路径。</p>
-        <div class="mt-3 flex gap-2">
+        <p v-if="error" role="alert" class="mt-3">{{ error }}</p>
+        <div class="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
           <button
             class="rounded bg-[var(--accent)] px-4 py-2 text-[var(--accent-contrast)]"
-            :disabled="!draft.projectId || !draft.title.trim()"
+            :disabled="saving || !draft.projectId || !draft.title.trim()"
             @click="save"
           >
-            保存
+            {{ saving ? '保存中…' : '保存' }}
           </button>
-          <button class="rounded border px-4 py-2" @click="returnToList">取消</button>
+          <button class="rounded border px-4 py-2" :disabled="saving" @click="returnToList">取消</button>
+          <span class="text-xs text-muted" v-if="!draft.title.trim() || !draft.projectId"
+            >请选择项目并填写标题</span
+          >
         </div>
       </section>
     </div>
-  </main>
+  </div>
 </template>

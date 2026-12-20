@@ -1,8 +1,23 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import EmptyState from '@/shared/ui/EmptyState.vue'
+import Skeleton from '@/shared/ui/Skeleton.vue'
+import { Plus, SlidersHorizontal, RotateCcw } from 'lucide-vue-next'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { workbenchApi, type Issue, type IssueInput, type IssueTimelineEntry } from '@/entities/workbench/api'
 import { getDesktopBridge, type LocalHit } from '@/shared/lib/desktop'
+
+import Tag from '@/shared/ui/Tag.vue'
+
+const statuses = {
+  investigating: { label: '排查中', color: 'orange' },
+  resolved: { label: '已解决', color: 'green' },
+  review: { label: '待复盘', color: 'blue' },
+} as const
+
+function displayDate(value: string) {
+  return value.replace('T', ' ').slice(0, 16)
+}
 
 const PAGE_SIZE = 20
 
@@ -14,12 +29,16 @@ const total = ref(0)
 const page = ref(1)
 const loading = ref(false)
 const error = ref('')
+const saving = ref(false)
 const systemName = ref('')
 const status = ref('')
 const from = ref('')
 const to = ref('')
 type ViewMode = 'list' | 'create' | 'edit'
 const viewMode = ref<ViewMode>('list')
+const viewport = ref<HTMLElement>()
+watch(viewMode, () => viewport.value?.scrollTo({ top: 0 }))
+
 const editingId = ref<number | null>(null)
 const localQuery = ref('')
 const localHits = ref<LocalHit[]>([])
@@ -88,6 +107,7 @@ async function load() {
 }
 
 function returnToList() {
+  error.value = ''
   viewMode.value = 'list'
   editingId.value = null
   draft.value = empty()
@@ -102,6 +122,7 @@ function returnToList() {
 }
 
 function beginCreate() {
+  error.value = ''
   viewMode.value = 'create'
   editingId.value = null
   draft.value = empty()
@@ -110,6 +131,8 @@ function beginCreate() {
 }
 
 async function edit(item: Issue) {
+  error.value = ''
+  timeline.value = []
   viewMode.value = 'edit'
   editingId.value = item.id
   draft.value = {
@@ -129,13 +152,19 @@ async function edit(item: Issue) {
   }
   try {
     const detail = await workbenchApi.issue(item.id)
-    timeline.value = detail.timeline
+    if (editingId.value === item.id) timeline.value = detail.timeline
   } catch {
-    timeline.value = []
+    if (editingId.value === item.id) error.value = '处理时间线加载失败，请返回列表后重新打开'
   }
 }
 
 async function save() {
+  if (saving.value) return
+  if (draft.value.taskId != null && (!Number.isInteger(draft.value.taskId) || draft.value.taskId < 1)) {
+    error.value = '关联任务 ID 需要填写正整数'
+    return
+  }
+  saving.value = true
   error.value = ''
   try {
     if (viewMode.value === 'edit' && editingId.value) {
@@ -147,6 +176,8 @@ async function save() {
     await load()
   } catch (e) {
     error.value = e instanceof Error ? e.message : '保存失败'
+  } finally {
+    saving.value = false
   }
 }
 
@@ -177,7 +208,18 @@ async function openLocal(id: string) {
   }
 }
 
+const hasFilters = computed(() => Boolean(systemName.value || status.value || from.value || to.value))
+
+function resetFilters() {
+  systemName.value = status.value = from.value = to.value = ''
+  applyFilters()
+}
+
 function applyFilters() {
+  if (from.value && to.value && from.value > to.value) {
+    error.value = '结束日期不能早于开始日期'
+    return
+  }
   page.value = 1
   void load()
 }
@@ -201,39 +243,33 @@ onMounted(() => {
 </script>
 
 <template>
-  <main class="h-full overflow-y-auto p-4 text-[var(--text)] sm:p-6">
-    <div class="mx-auto max-w-[1000px] space-y-6">
-      <header class="flex flex-wrap items-start justify-between gap-3">
+  <div ref="viewport" class="h-full overflow-y-auto">
+    <div class="page records space-y-5">
+      <header class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 class="text-2xl font-bold">线上问题记录</h1>
-          <p class="text-sm text-[var(--text-muted)]">
-            进行中的问题可以暂留空根因；敏感日志请保存在本地笔记。
-          </p>
+          <p class="text-sm text-[var(--text-muted)]">跟踪排查进度和复盘动作，敏感日志请保留在本地。</p>
         </div>
         <button
           v-if="!showingForm"
           class="rounded bg-[var(--accent)] px-4 py-2 text-sm text-[var(--accent-contrast)]"
           @click="beginCreate"
         >
-          新增问题
+          <Plus :size="16" />新增问题
         </button>
       </header>
 
-      <p v-if="error" role="alert" class="text-[var(--danger)]">{{ error }}</p>
+      <p v-if="error && !showingForm" role="alert" class="text-[var(--danger)]">{{ error }}</p>
 
       <template v-if="!showingForm">
-        <div class="flex flex-wrap gap-2">
+        <form class="panel filters" @submit.prevent="applyFilters">
           <input
             v-model="systemName"
             placeholder="系统"
             aria-label="筛选系统"
             class="min-w-[8rem] flex-1 rounded border p-2 bg-[var(--bg-surface)]"
           />
-          <select
-            v-model="status"
-            aria-label="筛选状态"
-            class="rounded border p-2 bg-[var(--bg-surface)]"
-          >
+          <select v-model="status" aria-label="筛选状态" class="rounded border p-2 bg-[var(--bg-surface)]">
             <option value="">全部状态</option>
             <option value="investigating">排查中</option>
             <option value="resolved">已解决</option>
@@ -251,43 +287,65 @@ onMounted(() => {
             aria-label="结束日期"
             class="rounded border p-2 bg-[var(--bg-surface)]"
           />
-          <button class="rounded border px-3 py-2" :disabled="listInFlight" @click="applyFilters">
-            筛选
+          <button class="rounded border px-4" :disabled="listInFlight" type="submit">
+            <SlidersHorizontal :size="15" />筛选
           </button>
-        </div>
+          <button
+            v-if="hasFilters"
+            type="button"
+            class="rounded border px-3"
+            :disabled="listInFlight"
+            @click="resetFilters"
+          >
+            <RotateCcw :size="14" />重置
+          </button>
+        </form>
 
-        <section class="space-y-3">
+        <section class="panel space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="font-semibold">问题列表</h2>
             <span class="text-xs text-[var(--text-muted)]">{{ pageLabel }}</span>
           </div>
 
-          <p v-if="loading" class="text-sm text-[var(--text-muted)]">加载中…</p>
-          <p v-else-if="!rows.length" class="rounded-xl border border-dashed border-[var(--border)] p-6 text-center text-sm text-[var(--text-muted)]">
-            暂无问题记录。可点击「新增问题」或由 AI 助手写入。
-          </p>
+          <div v-if="loading" role="status" aria-label="正在加载" class="space-y-5 py-4">
+            <Skeleton v-for="i in 4" :key="i" :width="i % 2 ? '76%' : '95%'" />
+          </div>
+          <button v-else-if="error && !rows.length" class="text-accent" @click="load">重新加载</button>
+          <EmptyState
+            v-else-if="!rows.length"
+            class="border-none shadow-none"
+            :variant="hasFilters ? 'filter' : 'empty'"
+            :title="hasFilters ? '没有匹配的记录' : '暂无问题记录'"
+            :hint="hasFilters ? '试试更宽的筛选条件。' : '可以手动添加，也可以通过 AI 助手录入。'"
+            :cta="hasFilters ? '清除筛选' : '新增问题'"
+            @action="hasFilters ? resetFilters() : beginCreate()"
+          />
 
           <article
             v-for="item in rows"
             v-else
             :key="item.id"
-            class="rounded-xl border border-[var(--border)] p-4"
+            class="record-row flex flex-wrap items-center justify-between gap-3"
           >
-            <div class="flex flex-wrap items-center gap-3">
-              <h3 class="font-semibold">{{ item.title }}</h3>
-              <span class="text-xs text-[var(--text-muted)]"
-                >{{ item.status }} · {{ item.systemName || '未分类' }}</span
-              >
+            <div class="min-w-0 flex-1 basis-80">
+              <div class="flex flex-wrap items-center gap-3">
+                <Tag
+                  :label="statuses[item.status]?.label || item.status"
+                  :color="statuses[item.status]?.color || 'gray'"
+                />
+                <h3 class="font-semibold">{{ item.title }}</h3>
+                <span class="text-xs text-muted">{{ item.systemName || '未分类' }}</span>
+              </div>
+              <p class="my-2 line-clamp-2 text-sm">
+                下一步 · {{ item.reviewAction || item.resolution || '继续排查' }}
+              </p>
+              <p class="text-xs text-muted">
+                {{ item.occurredAt ? displayDate(item.occurredAt) : '时间未填' }} · 发生
+                {{ item.occurrenceCount ?? 1 }} 次
+                <span v-if="item.lastSeenAt"> · 最近 {{ displayDate(item.lastSeenAt) }}</span>
+              </p>
             </div>
-            <p class="mt-1 text-sm">下一步：{{ item.reviewAction || item.resolution || '继续排查' }}</p>
-            <p class="text-xs text-[var(--text-muted)]">
-              {{ item.occurredAt || '时间未填' }} · 发生 {{ item.occurrenceCount ?? 1 }} 次<span
-                v-if="item.lastSeenAt"
-              >
-                · 最近 {{ item.lastSeenAt }}</span
-              >
-            </p>
-            <div class="mt-2 flex flex-wrap gap-3 text-sm">
+            <div class="flex flex-wrap items-center gap-4 text-[13px] text-accent">
               <button @click="edit(item)">编辑</button>
               <button
                 v-if="item.taskId && item.projectId"
@@ -307,7 +365,11 @@ onMounted(() => {
           >
             <span class="text-xs text-[var(--text-muted)]">{{ pageLabel }}</span>
             <div class="flex gap-2">
-              <button class="rounded border px-3 py-1.5 text-sm" :disabled="page <= 1 || listInFlight" @click="goPrev">
+              <button
+                class="rounded border px-3 py-1.5 text-sm"
+                :disabled="page <= 1 || listInFlight"
+                @click="goPrev"
+              >
                 上一页
               </button>
               <button
@@ -322,65 +384,126 @@ onMounted(() => {
         </section>
       </template>
 
-      <section v-else class="rounded-xl border border-[var(--border)] p-4">
-        <div class="mb-3 flex items-center justify-between gap-2">
+      <section v-else class="panel">
+        <div class="mb-5 flex items-center justify-between gap-2 border-b border-line pb-4">
           <h2 class="font-semibold">{{ formTitle }}</h2>
           <button class="text-sm text-[var(--text-muted)]" @click="returnToList">返回列表</button>
         </div>
-        <div class="grid gap-3 md:grid-cols-2">
-          <input
-            v-model="draft.title"
-            placeholder="标题"
-            aria-label="标题"
-            class="rounded border p-2 bg-[var(--bg-surface)]"
-          />
-          <input
-            v-model="draft.occurredAt"
-            type="datetime-local"
-            aria-label="发生时间"
-            class="rounded border p-2 bg-[var(--bg-surface)]"
-          />
-          <input
-            v-model="draft.systemName"
-            placeholder="系统"
-            aria-label="系统"
-            class="rounded border p-2 bg-[var(--bg-surface)]"
-          />
-          <input
-            v-model="draft.environment"
-            placeholder="环境"
-            aria-label="环境"
-            class="rounded border p-2 bg-[var(--bg-surface)]"
-          />
-          <textarea v-model="draft.symptom" placeholder="现象" aria-label="现象" class="rounded border p-2 bg-[var(--bg-surface)]" />
-          <textarea v-model="draft.impact" placeholder="影响" aria-label="影响" class="rounded border p-2 bg-[var(--bg-surface)]" />
-          <textarea v-model="draft.steps" placeholder="排查步骤" aria-label="排查步骤" class="rounded border p-2 bg-[var(--bg-surface)]" />
-          <textarea
-            v-model="draft.rootCause"
-            placeholder="根因（可留空）"
-            aria-label="根因"
-            class="rounded border p-2 bg-[var(--bg-surface)]"
-          />
-          <textarea v-model="draft.resolution" placeholder="处理办法" aria-label="处理办法" class="rounded border p-2 bg-[var(--bg-surface)]" />
-          <textarea
-            v-model="draft.reviewAction"
-            placeholder="复盘动作 / 下一步"
-            aria-label="复盘动作"
-            class="rounded border p-2 bg-[var(--bg-surface)]"
-          />
-          <select v-model="draft.status" aria-label="状态" class="rounded border p-2 bg-[var(--bg-surface)]">
-            <option value="investigating">排查中</option>
-            <option value="resolved">已解决</option>
-            <option value="review">待复盘</option>
-          </select>
-          <input
-            v-model.number="draft.taskId"
-            type="number"
-            min="1"
-            placeholder="关联任务 ID（可选）"
-            aria-label="关联任务 ID"
-            class="rounded border p-2 bg-[var(--bg-surface)]"
-          />
+        <div class="editor-grid">
+          <label
+            >标题 *
+            <input
+              v-model="draft.title"
+              placeholder="标题"
+              aria-label="标题"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label
+            >发生时间
+            <input
+              v-model="draft.occurredAt"
+              type="datetime-local"
+              aria-label="发生时间"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label
+            >系统
+            <input
+              v-model="draft.systemName"
+              placeholder="系统"
+              aria-label="系统"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label
+            >环境
+            <input
+              v-model="draft.environment"
+              placeholder="环境"
+              aria-label="环境"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label
+            >现象
+            <textarea
+              v-model="draft.symptom"
+              placeholder="现象"
+              aria-label="现象"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label
+            >影响
+            <textarea
+              v-model="draft.impact"
+              placeholder="影响"
+              aria-label="影响"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label
+            >排查步骤
+            <textarea
+              v-model="draft.steps"
+              placeholder="排查步骤"
+              aria-label="排查步骤"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label
+            >根因
+            <textarea
+              v-model="draft.rootCause"
+              placeholder="根因（可留空）"
+              aria-label="根因"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label
+            >处理办法
+            <textarea
+              v-model="draft.resolution"
+              placeholder="处理办法"
+              aria-label="处理办法"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label
+            >复盘动作
+            <textarea
+              v-model="draft.reviewAction"
+              placeholder="复盘动作 / 下一步"
+              aria-label="复盘动作"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
+          <label
+            >状态
+            <select v-model="draft.status" aria-label="状态" class="rounded border p-2 bg-[var(--bg-surface)]">
+              <option value="investigating">排查中</option>
+              <option value="resolved">已解决</option>
+              <option value="review">待复盘</option>
+            </select>
+          </label>
+          <label
+            >关联任务 ID
+            <input
+              :value="draft.taskId"
+              @input="
+                draft.taskId = ($event.target as HTMLInputElement).value
+                  ? ($event.target as HTMLInputElement).valueAsNumber
+                  : null
+              "
+              type="number"
+              min="1"
+              placeholder="关联任务 ID（可选）"
+              aria-label="关联任务 ID"
+              class="rounded border p-2 bg-[var(--bg-surface)]"
+            />
+          </label>
         </div>
         <div v-if="bridge" class="mt-3">
           <div class="flex flex-wrap gap-2">
@@ -411,17 +534,19 @@ onMounted(() => {
             </li>
           </ul>
         </div>
-        <div class="mt-3 flex flex-wrap gap-2">
+        <p v-if="error" role="alert" class="mt-3">{{ error }}</p>
+        <div class="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
           <button
             class="rounded bg-[var(--accent)] px-4 py-2 text-[var(--accent-contrast)]"
-            :disabled="!draft.title.trim()"
+            :disabled="saving || !draft.title.trim()"
             @click="save"
           >
-            保存
+            {{ saving ? '保存中…' : '保存' }}
           </button>
-          <button class="rounded border px-4 py-2" @click="returnToList">取消</button>
+          <button class="rounded border px-4 py-2" :disabled="saving" @click="returnToList">取消</button>
+          <span class="text-xs text-muted" v-if="!draft.title.trim()">请填写问题标题</span>
         </div>
       </section>
     </div>
-  </main>
+  </div>
 </template>

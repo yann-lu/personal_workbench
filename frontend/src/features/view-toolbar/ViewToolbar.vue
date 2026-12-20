@@ -169,20 +169,20 @@ const sortCount = computed(() => cfg.value.sorts.length)
 </script>
 
 <template>
-  <div class="flex shrink-0 items-center gap-1.5 border-b border-[var(--border)] pl-2 pr-3 h-[46px] overflow-x-auto" :style="{ background: 'var(--bg-toolbar)' }">
-    <!-- view tabs -->
-    <div class="flex shrink-0 items-center gap-0.5">
+  <div class="flex shrink-0 flex-col border-b border-line">
+        <!-- view tabs -->
+    <div class="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line p-3">
       <button
         v-for="tab in tabs"
         :key="tab.id"
-        class="group relative flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-2.5 text-[13px] transition-colors"
-        :class="tab.id === view.id ? 'bg-[var(--bg-selected)] text-[var(--text-strong)] font-medium' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'"
+        class="group relative flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-2.5 text-[13px] transition-colors"
+        :class="tab.id === view.id ? 'bg-accent-soft text-accent font-semibold' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'"
         @click="openTab(tab.id)"
       >
         <CalendarDays v-if="tab.type === 'calendar'" :size="13" />
         <LayoutGrid v-else-if="tab.type === 'board'" :size="13" />
         <Rows3 v-else :size="13" />
-        {{ tab.name }}
+        <span class="max-w-48 truncate" :title="tab.name">{{ tab.name }}</span>
         <Dropdown
           :open="tabMenuId === tab.id"
           placement="bottom-start"
@@ -214,20 +214,20 @@ const sortCount = computed(() => cfg.value.sorts.length)
       </button>
       <button
         class="flex h-7 w-7 items-center justify-center rounded-[8px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
-        @click="createOpen = true"
+        aria-label="新建视图" @click="createOpen = true"
       >
         <Plus :size="15" />
       </button>
     </div>
 
-    <div class="mx-2 h-5 w-px bg-[var(--border)]" />
+    <div class="flex items-center gap-1 overflow-x-auto px-3 py-2 max-md:flex-wrap">
 
     <!-- config buttons (table only meaningful) -->
     <template v-if="view.type === 'table'">
       <Popover :open="panel === 'group'" width="280" @close="panel = null">
         <template #trigger>
           <button
-            class="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 text-[12px] transition-all duration-[var(--dur-micro)]"
+            class="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-2.5 text-[13px] transition-all duration-[var(--dur-micro)]"
             :class="toolBtnClass(!!cfg.groupBy)"
             @click="panel = panel === 'group' ? null : 'group'"
           >
@@ -241,7 +241,7 @@ const sortCount = computed(() => cfg.value.sorts.length)
       <Popover :open="panel === 'sort'" width="320" @close="panel = null">
         <template #trigger>
           <button
-            class="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 text-[12px] transition-all duration-[var(--dur-micro)]"
+            class="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-2.5 text-[13px] transition-all duration-[var(--dur-micro)]"
             :class="toolBtnClass(sortCount > 0)"
             @click="panel = panel === 'sort' ? null : 'sort'"
           >
@@ -256,7 +256,7 @@ const sortCount = computed(() => cfg.value.sorts.length)
       <Popover :open="panel === 'filter'" width="360" @close="panel = null">
         <template #trigger>
           <button
-            class="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 text-[12px] transition-all duration-[var(--dur-micro)]"
+            class="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-2.5 text-[13px] transition-all duration-[var(--dur-micro)]"
             :class="toolBtnClass(filterCount > 0)"
             @click="panel = panel === 'filter' ? null : 'filter'"
           >
@@ -273,7 +273,7 @@ const sortCount = computed(() => cfg.value.sorts.length)
     <Popover :open="panel === 'fields'" :width="376" @close="panel = null">
       <template #trigger>
         <button
-          class="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 text-[12px] transition-all duration-[var(--dur-micro)]"
+          class="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-2.5 text-[13px] transition-all duration-[var(--dur-micro)]"
           :class="toolBtnClass(false)"
           @click="panel = panel === 'fields' ? null : 'fields'"
         >
@@ -292,7 +292,7 @@ const sortCount = computed(() => cfg.value.sorts.length)
 
     <div class="flex-1" />
 
-    <button class="rounded-[8px] border border-[var(--border)] px-3 py-1.5 text-[12px]" @click="router.push({ path: '/requirements', query: { projectId, new: '1' } })">按需求模板创建</button>
+    <button class="shrink-0 whitespace-nowrap rounded-[8px] border border-[var(--border)] px-3 py-1.5 text-[12px]" @click="router.push({ path: '/requirements', query: { projectId, new: '1' } })">按需求模板创建</button>
 
     <button
       class="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[var(--accent)] px-3 text-[13px] font-medium text-[var(--accent-contrast)] transition-all duration-[var(--dur-micro)] ease-[var(--ease-micro)] hover:bg-[var(--accent-hover)] active:scale-[0.97]"
@@ -306,9 +306,9 @@ const sortCount = computed(() => cfg.value.sorts.length)
     <Popover v-if="view.type === 'table'" :open="densityOpen" width="160" placement="bottom-end" @close="densityOpen = false">
       <template #trigger>
         <button
-          class="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 text-[12px] transition-all duration-[var(--dur-micro)]"
+          class="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-2.5 text-[13px] transition-all duration-[var(--dur-micro)]"
           :class="toolBtnClass(false)"
-          @click="densityOpen = true"
+          aria-label="行密度" @click="densityOpen = true"
         >
           <ArrowDownWideNarrow :size="13" />
           <span class="hidden lg:block">密度</span>
@@ -326,6 +326,7 @@ const sortCount = computed(() => cfg.value.sorts.length)
         </button>
       </div>
     </Popover>
+    </div>
   </div>
 
   <Dialog :open="renameOpen" title="重命名视图" @close="renameOpen = false">

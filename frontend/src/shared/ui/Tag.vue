@@ -25,7 +25,7 @@ const cls = computed(() => {
 
 <template>
   <span
-    class="inline-flex items-center gap-1.5 h-[20px] rounded-[5px] px-1.5 text-[12px] font-medium leading-none tnum"
+    :title="label" class="inline-flex min-w-0 max-w-full items-center gap-1.5 h-[23px] rounded-md px-2 text-[12px] font-medium leading-none tnum"
     :style="cls"
   >
     <span
@@ -33,6 +33,6 @@ const cls = computed(() => {
       class="inline-block h-1.5 w-1.5 rounded-full"
       :style="{ background: `var(--tag-${color}-dot)` }"
     />
-    {{ label }}
+    <span class="truncate">{{ label }}</span>
   </span>
 </template>

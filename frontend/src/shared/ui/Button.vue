@@ -27,12 +27,12 @@ const classes = computed(() => {
     'inline-flex shrink-0 items-center justify-center gap-1.5 font-medium select-none rounded-[8px] transition-all duration-[var(--dur-micro)] ease-[var(--ease-micro)] active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none whitespace-nowrap [&>svg]:shrink-0'
   const sizes: Record<Size, string> = {
     sm: 'h-7 px-2.5 text-[12px]',
-    md: 'h-8 px-3.5 text-[13px]',
+    md: 'h-9 px-3.5 text-[13px]',
     icon: 'h-8 w-8',
   }
   const variants: Record<Variant, string> = {
     primary:
-      'bg-[var(--accent)] text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)]',
+      'shadow-[var(--shadow-soft)] bg-[var(--accent)] text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)]',
     secondary:
       'bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--text)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]',
     outline:

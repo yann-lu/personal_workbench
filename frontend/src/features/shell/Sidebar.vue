@@ -34,6 +34,7 @@ import Button from '@/shared/ui/Button.vue'
 import type { Project } from '@/entities/project/types'
 import type { TagColor } from '@/shared/types'
 
+defineEmits<{ toggle: [] }>()
 const props = defineProps<{ collapsed: boolean; mobile: boolean }>()
 
 const projectStore = useProjectStore()
@@ -162,7 +163,14 @@ const mobileDockTabs = computed<ModuleNavItem[]>(() =>
 )
 
 const mobileMoreTabs = computed<ModuleNavItem[]>(() =>
-  mobileTabs.value.filter((i) => !MOBILE_DOCK_KEYS.has(i.key)),
+  [
+    ...(isModuleVisible('tasks') ? [
+      { key: 'today', name: '今日', icon: CalendarDays, active: todayActive.value, action: goToday },
+      { key: 'inbox', name: '收件箱', icon: Inbox, active: inboxActive.value, action: goInbox },
+      { key: 'create', name: '新建项目', icon: Plus, active: false, action: () => { createOpen.value = true } },
+    ] : []),
+    ...mobileTabs.value.filter((i) => !MOBILE_DOCK_KEYS.has(i.key)),
+  ],
 )
 
 const moreOpen = ref(false)
@@ -277,135 +285,60 @@ const tasksRowActive = computed(
 <template>
   <aside
     v-if="!mobile"
-    class="relative z-20 flex shrink-0 flex-col border-r border-[var(--border)] transition-[width] duration-[var(--dur-view)] ease-[var(--ease-view)]"
-    :style="{ width: collapsed ? '56px' : `${uiStore.sidebarWidth}px`, background: 'var(--bg-sidebar)' }"
+    class="rail relative z-20 flex shrink-0 flex-col transition-[width] duration-[var(--dur-view)] ease-[var(--ease-view)]"
+    :style="{ width: collapsed ? '68px' : `${uiStore.sidebarWidth}px`, background: 'var(--bg-sidebar)' }"
   >
     <!-- 品牌位：点击回工作台 -->
-    <div class="flex h-14 shrink-0 items-center px-3" :class="collapsed ? 'justify-center px-0' : ''">
+    <div class="flex h-[76px] shrink-0 items-center px-4" :class="collapsed ? 'justify-center px-0' : ''">
       <button
         class="group flex items-center gap-2.5 rounded-[8px] py-1 text-left"
         :class="collapsed ? 'px-0' : 'pr-2 pl-1'"
         title="工作台"
         @click="goHome"
       >
-        <span
-          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[var(--accent)] text-[var(--accent-contrast)] shadow-[var(--shadow-soft)] transition-transform duration-[var(--dur-micro)] ease-[var(--ease-spring)] group-hover:scale-105"
-        >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-            <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.8" fill="currentColor" opacity="0.55" />
-            <rect x="9" y="1.5" width="5.5" height="5.5" rx="1.8" fill="currentColor" opacity="0.95" />
-            <rect x="1.5" y="9" width="5.5" height="5.5" rx="1.8" fill="currentColor" opacity="0.95" />
-            <rect x="9" y="9" width="5.5" height="5.5" rx="1.8" fill="currentColor" opacity="0.55" />
-          </svg>
-        </span>
-        <span
-          v-if="!collapsed"
-          class="text-[14px] font-bold tracking-tight text-[var(--text-strong)] transition-colors group-hover:text-[var(--accent)]"
-        >Workbench</span>
+        <img src="/favicon.svg" alt="" width="33" height="33" />
+        <span v-if="!collapsed" class="text-[18px] font-extrabold tracking-tight text-white">Workbench</span>
       </button>
     </div>
 
-    <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-2.5 pb-2" :class="collapsed ? 'items-center' : ''">
-      <!-- 任务模块：父级行 + 可折叠项目子树（tasks 模块可被用户隐藏，设置里找回） -->
-      <div v-if="isModuleVisible('tasks')" class="w-full">
-        <div
-          class="group flex h-9 w-full items-center rounded-[8px] pr-1 transition-all duration-[var(--dur-micro)] ease-[var(--ease-micro)]"
-          :class="tasksRowActive ? 'bg-[var(--bg-selected)]' : 'hover:bg-[var(--bg-hover)]'"
-        >
-          <button
-            class="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-[8px] px-2 text-left"
-            :title="collapsed ? '任务' : undefined"
-            @click="openTasks"
-          >
-            <ListChecks
-              :size="16"
-              class="shrink-0"
-              :class="tasksActive ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'"
-            />
-            <span
-              v-if="!collapsed"
-              class="flex-1 truncate text-[13px]"
-              :class="tasksRowActive ? 'font-semibold text-[var(--text-strong)]' : 'text-[var(--text)]'"
-            >任务</span>
-          </button>
-          <button
-            v-if="!collapsed"
-            class="flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-faint)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+    <div class="rail-nav flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 pb-3">
+      <button class="rail-link" title="工作台" :aria-current="route.path === '/' ? 'page' : undefined" @click="goHome">
+        <House :size="18" /><span v-if="!collapsed">工作台</span>
+      </button>
+      <template v-if="isModuleVisible('tasks')">
+        <button class="rail-link" title="今日" :aria-current="todayActive ? 'page' : undefined" @click="goToday">
+          <CalendarDays :size="18"/><span v-if="!collapsed">今日</span>
+          <small v-if="!collapsed && todayStore.count">{{ todayStore.count }}</small>
+        </button>
+        <button class="rail-link" title="收件箱" :aria-current="inboxActive ? 'page' : undefined" @click="goInbox">
+          <Inbox :size="18"/><span v-if="!collapsed">收件箱</span>
+          <small v-if="!collapsed && inboxStore.count">{{ inboxStore.count }}</small>
+        </button>
+      </template>
+      <div class="rail-divider"><span v-if="!collapsed">工作空间</span></div>
+      <button v-for="item in visibleModules" :key="item.key" class="rail-link"
+        :title="item.name" :aria-current="item.active && !todayActive && !inboxActive && (item.key !== 'tasks' || tasksRowActive) ? 'page' : undefined"
+        @click="item.action()">
+        <component :is="item.icon" :size="18" />
+        <span v-if="!collapsed">{{ item.name }}</span>
+      </button>
+      <div v-if="!collapsed && isModuleVisible('tasks')">
+        <div class="rail-divider flex items-center justify-between">
+          <button class="flex items-center gap-2" :aria-expanded="uiStore.projectsExpanded"
             :aria-label="uiStore.projectsExpanded ? '收起项目' : '展开项目'"
-            @click.stop="uiStore.setProjectsExpanded(!uiStore.projectsExpanded)"
-          >
-            <ChevronDown
-              :size="13"
-              class="transition-transform duration-[var(--dur-micro)] ease-[var(--ease-micro)]"
-              :class="uiStore.projectsExpanded ? '' : '-rotate-90'"
-            />
+            @click="uiStore.setProjectsExpanded(!uiStore.projectsExpanded)">
+            项目 <ChevronDown :size="14" :class="{ '-rotate-90': !uiStore.projectsExpanded }" />
           </button>
+          <button class="rounded p-1 hover:bg-hover hover:text-white" aria-label="新建项目" @click="createOpen = true"><Plus :size="16" /></button>
         </div>
-
-        <!-- 项目子树：任务模块的子实体，不再与模块平级 -->
-        <div v-if="!collapsed && uiStore.projectsExpanded" class="mb-1.5 mt-1">
-          <!-- 今日行：跨项目聚合逾期 + 今日到期任务 -->
-          <button
-            class="flex h-8 w-full items-center gap-2 rounded-[8px] pl-[34px] pr-2 text-[13px] transition-all duration-[var(--dur-micro)]"
-            :class="
-              todayActive
-                ? 'bg-[var(--bg-selected)] font-semibold text-[var(--text-strong)]'
-                : 'text-[var(--text)] hover:bg-[var(--bg-hover)]'
-            "
-            @click="goToday"
-          >
-            <CalendarDays
-              :size="14"
-              class="shrink-0"
-              :class="todayActive ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'"
-            />
-            <span class="flex-1 truncate text-left">今日</span>
-            <span
-              v-if="todayStore.count > 0"
-              class="shrink-0 rounded-full bg-[var(--bg-selected)] px-1.5 text-[11px] font-semibold leading-[18px] tabular-nums text-[var(--accent)]"
-            >{{ todayStore.count }}</span>
-          </button>
-
-          <!-- 收件箱行：随手捕获的未处理条目，徽章数来自 inbox store -->
-          <button
-            class="flex h-8 w-full items-center gap-2 rounded-[8px] pl-[34px] pr-2 text-[13px] transition-all duration-[var(--dur-micro)]"
-            :class="
-              inboxActive
-                ? 'bg-[var(--bg-selected)] font-semibold text-[var(--text-strong)]'
-                : 'text-[var(--text)] hover:bg-[var(--bg-hover)]'
-            "
-            @click="goInbox"
-          >
-            <Inbox
-              :size="14"
-              class="shrink-0"
-              :class="inboxActive ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'"
-            />
-            <span class="flex-1 truncate text-left">收件箱</span>
-            <span
-              v-if="inboxStore.count > 0"
-              class="shrink-0 rounded-full bg-[var(--bg-selected)] px-1.5 text-[11px] font-semibold leading-[18px] tabular-nums text-[var(--accent)]"
-            >{{ inboxStore.count }}</span>
-          </button>
-
-          <div class="flex h-8 items-center justify-between pl-[34px] pr-1.5">
-            <span class="text-[11px] font-bold tracking-[0.04em] text-[var(--text-faint)]">项目</span>
-            <button
-              class="rounded-[6px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
-              aria-label="新建项目"
-              @click="createOpen = true"
-            >
-              <Plus :size="13" />
-            </button>
-          </div>
-
-          <div v-if="projectStore.active.length === 0" class="flex h-8 items-center pl-[34px] text-[12.5px] text-[var(--text-faint)]">
+        <div v-if="uiStore.projectsExpanded">
+          <div v-if="projectStore.active.length === 0" class="flex h-8 items-center pl-4 text-[12.5px] text-[var(--text-faint)]">
             暂无项目
           </div>
 
           <div v-for="project in projectStore.active" :key="project.id" class="group relative my-px flex items-center">
             <button
-              class="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[8px] pl-[34px] pr-2 text-[13px] transition-all duration-[var(--dur-micro)]"
+              class="flex h-9 min-w-0 flex-1 items-center gap-3 rounded-[8px] pl-4 pr-8 text-[13px] transition-all duration-[var(--dur-micro)]"
               :class="
                 currentProjectId() === project.id
                   ? 'bg-[var(--bg-selected)] font-semibold text-[var(--text-strong)]'
@@ -429,7 +362,7 @@ const tasksRowActive = computed(
             >
               <template #trigger>
                 <button
-                  class="absolute right-1 top-1/2 -translate-y-1/2 rounded-[6px] p-1 text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-subtle)] hover:text-[var(--text)] group-hover:opacity-100"
+                  class="absolute right-1 top-1/2 -translate-y-1/2 rounded-[6px] p-1 text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-subtle)] hover:text-[var(--text)] group-hover:opacity-100 focus-visible:opacity-100"
                   aria-label="项目操作"
                   @click.stop="menuOpenId = project.id"
                 >
@@ -441,7 +374,7 @@ const tasksRowActive = computed(
 
           <button
             v-if="projectStore.archived.length > 0"
-            class="mt-0.5 flex h-8 items-center gap-1.5 rounded-[8px] pl-[34px] pr-2 text-[12.5px] text-[var(--text-faint)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-muted)]"
+            class="mt-0.5 flex h-8 items-center gap-1.5 rounded-[8px] pl-4 pr-2 text-[12.5px] text-[var(--text-faint)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-muted)]"
             @click="showArchived = !showArchived"
           >
             <Archive :size="12" />
@@ -451,7 +384,7 @@ const tasksRowActive = computed(
             <button
               v-for="project in projectStore.archived"
               :key="project.id"
-              class="flex h-8 w-full items-center gap-2 rounded-[8px] pl-[34px] pr-2 text-[13px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)]"
+              class="flex h-8 w-full items-center gap-2 rounded-[8px] pl-4 pr-2 text-[13px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)]"
               @click="openProject(project)"
             >
               <span class="h-[7px] w-[7px] shrink-0 rounded-full opacity-60" :style="{ background: projectSwatch(project) }" />
@@ -461,24 +394,6 @@ const tasksRowActive = computed(
         </div>
       </div>
 
-      <!-- 其余模块 -->
-      <button
-        v-for="item in visibleModules.filter((i) => i.key !== 'tasks')"
-        :key="item.key"
-        :title="collapsed ? item.name : undefined"
-        class="flex h-9 w-full items-center gap-2.5 rounded-[8px] px-2 text-[13px] transition-all duration-[var(--dur-micro)] ease-[var(--ease-micro)]"
-        :class="
-          item.active
-            ? 'bg-[var(--bg-selected)] font-semibold text-[var(--text-strong)]'
-            : 'text-[var(--text)] hover:bg-[var(--bg-hover)]'
-        "
-        @click="item.action()"
-      >
-        <span class="relative shrink-0">
-          <component :is="item.icon" :size="16" :class="item.active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'" />
-        </span>
-        <span v-if="!collapsed" class="flex-1 truncate text-left">{{ item.name }}</span>
-      </button>
     </div>
 
     <div class="border-t border-[var(--border)] p-2.5" :class="collapsed ? 'flex flex-col items-center gap-1' : 'flex items-center justify-between'">
@@ -495,7 +410,7 @@ const tasksRowActive = computed(
       <button
         class="rounded-[8px] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)] transition-colors"
         :title="collapsed ? '展开侧栏' : '收起侧栏'"
-        @click="uiStore.toggleSidebar()"
+        @click="$emit('toggle')"
       >
         <PanelLeftClose v-if="!collapsed" :size="16" />
         <PanelLeftOpen v-else :size="16" />
@@ -535,7 +450,7 @@ const tasksRowActive = computed(
       <div v-if="moreOpen" class="fixed inset-0 z-40">
         <div class="absolute inset-0 bg-black/30" @click="moreOpen = false" />
         <div
-          class="anim-view absolute inset-x-0 bottom-[calc(58px+env(safe-area-inset-bottom))] rounded-t-[16px] border-t border-[var(--border)] bg-[var(--bg-surface)] p-2 shadow-[var(--shadow-pop)]"
+          class="anim-view absolute inset-x-0 max-h-[75dvh] overflow-y-auto bottom-[calc(58px+env(safe-area-inset-bottom))] rounded-t-[16px] border-t border-[var(--border)] bg-[var(--bg-surface)] p-2 shadow-[var(--shadow-pop)]"
         >
           <button
             v-for="item in mobileMoreTabs"
@@ -556,7 +471,7 @@ const tasksRowActive = computed(
     <Input v-model="newName" placeholder="项目名称，如 2026 Q4" @keydown.enter="confirmCreate" />
     <template #footer>
       <Button @click="createOpen = false">取消</Button>
-      <Button variant="primary" @click="confirmCreate">创建</Button>
+      <Button variant="primary" :disabled="!newName.trim()" @click="confirmCreate">创建</Button>
     </template>
   </Dialog>
 
@@ -564,7 +479,7 @@ const tasksRowActive = computed(
     <Input v-model="renameValue" @keydown.enter="confirmRename" />
     <template #footer>
       <Button @click="renameTarget = null">取消</Button>
-      <Button variant="primary" @click="confirmRename">保存</Button>
+      <Button variant="primary" :disabled="!renameValue.trim()" @click="confirmRename">保存</Button>
     </template>
   </Dialog>
 
@@ -580,6 +495,42 @@ const tasksRowActive = computed(
 </template>
 
 <style scoped>
+.rail {
+  --text: #d2dfe5;
+  --text-strong: #fff;
+  --text-muted: #b6c9d1;
+  --text-faint: #9bb4bf;
+  --bg-hover: #ffffff10;
+  --bg-subtle: #345260;
+  --bg-selected: #ffffff1c;
+  --border: #ffffff1a;
+  color: var(--text);
+  max-width: 24vw;
+}
+.rail-link {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 0 13px;
+  height: 39px;
+  font-size: 14px;
+  border-radius: 8px;
+  transition: background var(--dur-micro);
+}
+.rail-link:hover { background: var(--bg-hover); color: white; }
+.rail-link svg { color: var(--text-muted); }
+.rail-link[aria-current] {
+  background: color-mix(in srgb, var(--accent) 27%, #294653);
+  color: white;
+  font-weight: 600;
+}
+.rail-link[aria-current] svg { color: white; }
+.rail-link small { margin-left: auto; padding: 0 6px; border-radius: 5px; background: var(--bg-selected); }
+.rail-divider { margin: 14px 8px 5px 12px; font-size: 12px; color: var(--text-faint); }
+.rail-divider:empty { height: 1px; background: var(--border); }
+@media (max-width: 1199px) { .rail { max-width: max(192px, 19vw); } }
+
 .crossfade-enter-active,
 .crossfade-leave-active {
   transition: opacity 160ms ease;
