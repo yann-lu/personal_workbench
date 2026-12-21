@@ -1,0 +1,6 @@
+import{j as r,d as s,c,D as u,p,o as i}from"./index-BhUz1SRp.js";/**
+ * @license lucide-vue-next v0.454.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */const v=r("PencilIcon",[["path",{d:"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z",key:"1a8usu"}],["path",{d:"m15 5 4 4",key:"1mk7zo"}]]),m=["type","value","placeholder","disabled"],x=s({__name:"Input",props:{modelValue:{},placeholder:{},disabled:{type:Boolean,default:!1},type:{default:"text"},mono:{type:Boolean,default:!1}},emits:["update:modelValue","keydown"],setup(e,{emit:l}){const d=e,t=l,n=p(()=>`w-full h-9 rounded-[8px] bg-[var(--bg-surface)] border border-[var(--control-border)] px-3 text-[13px] transition-all duration-[var(--dur-micro)] ease-[var(--ease-micro)] placeholder:text-[var(--text-faint)] hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:shadow-[0_0_0_3px_var(--accent-soft)] disabled:opacity-50 ${d.mono?"font-mono text-[12px]":""}`);return(f,a)=>(i(),c("input",{type:e.type,value:e.modelValue,placeholder:e.placeholder,disabled:e.disabled,class:u(n.value),onInput:a[0]||(a[0]=o=>t("update:modelValue",o.target.value)),onKeydown:a[1]||(a[1]=o=>t("keydown",o))},null,42,m))}});export{v as P,x as _};
