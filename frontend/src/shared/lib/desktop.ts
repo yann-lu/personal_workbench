@@ -18,6 +18,20 @@ export interface DesktopBridge {
   localSearch(query: string, kind?: 'work' | 'study'): Promise<LocalHit[]>
   localRecent(): Promise<LocalHit[]>
   localOpen(id: string): Promise<void>
+  localTree(rootId: string): Promise<LocalTree>
+  localRead(id: string): Promise<LocalNote>
+  localSave(
+    id: string,
+    content: string,
+    expectedMtimeMs?: number | null,
+  ): Promise<LocalSaveResult>
+  localCreateNote(
+    rootId: string,
+    relativeDir: string,
+    title: string,
+    content?: string,
+  ): Promise<LocalNoteCreated>
+  localCreateFolder(rootId: string, relativePath: string): Promise<{ relativePath: string }>
   localResources(): Promise<LocalResource[]>
   localAddResource(details: Omit<LocalResource, 'id' | 'fileName'>): Promise<LocalResource | null>
   localRemoveResource(id: string): Promise<void>
@@ -49,6 +63,49 @@ export interface LocalHit {
   relativePath: string
   updatedAt: string
   excerpt?: string
+}
+
+export interface LocalTreeNode {
+  type: 'folder' | 'file'
+  name: string
+  relativePath: string
+  title?: string
+  mtime?: string
+  mtimeMs?: number
+  id?: string
+  children?: LocalTreeNode[]
+}
+
+export interface LocalTree {
+  rootId: string
+  rootName: string
+  kind: 'work' | 'study'
+  children: LocalTreeNode[]
+}
+
+export interface LocalNote {
+  id: string
+  content: string
+  title: string
+  relativePath: string
+  root: string
+  rootId: string
+  mtimeMs: number
+  size: number
+  updatedAt: string
+}
+
+export interface LocalSaveResult {
+  stale: boolean
+  mtimeMs: number
+  updatedAt: string
+  title?: string
+}
+
+export interface LocalNoteCreated {
+  id: string
+  relativePath: string
+  title: string
 }
 
 export function getDesktopBridge(): DesktopBridge | null {

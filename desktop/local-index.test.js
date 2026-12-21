@@ -62,6 +62,43 @@ test('拒绝绝对路径和向上越界排除规则', async () => {
   }
 })
 
+test('目录树、读取、保存冲突检测、新建笔记与文件夹', async () => {
+  const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'workbench-index-'))
+  try {
+    const root = path.join(temporary, 'allowed')
+    await fs.mkdir(root)
+    await fs.mkdir(path.join(root, 'notes'))
+    await fs.writeFile(path.join(root, 'notes', 'one.md'), '# 第一篇\n正文')
+    const index = createLocalIndex(path.join(temporary, 'index.json'), async () => '')
+    await index.load()
+    const grant = await index.addRoot(root, 'work')
+    const tree = await index.fileTree(grant.id)
+    assert.equal(tree.rootName, 'allowed')
+    assert.ok(tree.children.some((node) => node.type === 'folder' && node.name === 'notes'))
+    const folder = tree.children.find((node) => node.type === 'folder' && node.name === 'notes')
+    assert.equal(folder.children[0].title, '第一篇')
+    const note = await index.readNote(folder.children[0].id)
+    assert.match(note.content, /第一篇/)
+    assert.equal(note.relativePath, 'notes/one.md')
+    const stale = await index.saveNote(note.id, '# 第一篇\n已改', note.mtimeMs - 1)
+    assert.equal(stale.stale, true)
+    const saved = await index.saveNote(note.id, '# 第一篇\n已改', note.mtimeMs)
+    assert.equal(saved.stale, false)
+    const again = await index.readNote(note.id)
+    assert.match(again.content, /已改/)
+    const folderCreated = await index.createFolder(grant.id, 'drafts/new-area')
+    assert.equal(folderCreated.relativePath, 'drafts/new-area')
+    const created = await index.createNote(grant.id, 'drafts/new-area', '草稿 B', '# 草稿 B\n\n内容')
+    assert.match(created.relativePath, /草稿-B\.md$/)
+    const searchHit = await index.search('草稿 B')
+    assert.equal(searchHit.length, 1)
+    await fs.unlink(path.join(root, 'drafts/new-area', '草稿-B.md'))
+    await fs.rm(path.join(root, 'drafts'), { recursive: true, force: true })
+  } finally {
+    await fs.rm(temporary, { recursive: true, force: true })
+  }
+})
+
 test('打开前再次校验路径，资源入口只保存本机 ID', async () => {
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'workbench-index-'))
   try {

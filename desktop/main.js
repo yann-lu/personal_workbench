@@ -726,7 +726,7 @@ ipcMain.handle('desktop:local-roots', (event) => { assertTrusted(event); return 
 ipcMain.handle('desktop:local-add-root', async (event, kind, excludes) => {
   assertTrusted(event)
   const choice = await dialog.showOpenDialog(mainWindow, {
-    title: '授权只读 Markdown 目录', properties: ['openDirectory'],
+    title: '授权 Markdown 目录', properties: ['openDirectory'],
   })
   if (choice.canceled || choice.filePaths.length !== 1) return null
   return localIndex.addRoot(choice.filePaths[0], kind, excludes)
@@ -745,6 +745,40 @@ ipcMain.handle('desktop:local-search', (event, query, kind) => {
 })
 ipcMain.handle('desktop:local-recent', (event) => { assertTrusted(event); return localIndex.recent() })
 ipcMain.handle('desktop:local-open', (event, id) => { assertTrusted(event); return localIndex.openFile(id) })
+ipcMain.handle('desktop:local-tree', (event, rootId) => {
+  assertTrusted(event)
+  if (typeof rootId !== 'string' || !rootId) throw new Error('目录无效')
+  return localIndex.fileTree(rootId)
+})
+ipcMain.handle('desktop:local-read', (event, id) => {
+  assertTrusted(event)
+  if (typeof id !== 'string' || !id) throw new Error('文件无效')
+  return localIndex.readNote(id)
+})
+ipcMain.handle('desktop:local-save', (event, id, content, expectedMtimeMs) => {
+  assertTrusted(event)
+  if (typeof id !== 'string' || !id) throw new Error('文件无效')
+  if (typeof content !== 'string') throw new Error('内容无效')
+  const mtime = expectedMtimeMs === undefined || expectedMtimeMs === null
+    ? undefined
+    : Number(expectedMtimeMs)
+  if (mtime !== undefined && Number.isNaN(mtime)) throw new Error('mtime 无效')
+  return localIndex.saveNote(id, content, mtime)
+})
+ipcMain.handle('desktop:local-create-note', (event, rootId, relativeDir, title, content) => {
+  assertTrusted(event)
+  if (typeof rootId !== 'string' || !rootId) throw new Error('目录无效')
+  if (typeof title !== 'string') throw new Error('标题无效')
+  const dir = typeof relativeDir === 'string' ? relativeDir : ''
+  const body = typeof content === 'string' ? content : undefined
+  return localIndex.createNote(rootId, dir, title, body)
+})
+ipcMain.handle('desktop:local-create-folder', (event, rootId, relativePath) => {
+  assertTrusted(event)
+  if (typeof rootId !== 'string' || !rootId) throw new Error('目录无效')
+  if (typeof relativePath !== 'string' || !relativePath) throw new Error('路径无效')
+  return localIndex.createFolder(rootId, relativePath)
+})
 ipcMain.handle('desktop:local-resources', (event) => { assertTrusted(event); return localIndex.resources() })
 ipcMain.handle('desktop:local-add-resource', async (event, details) => {
   assertTrusted(event)

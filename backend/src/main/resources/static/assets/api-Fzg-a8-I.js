@@ -1,1 +1,0 @@
-import{O as e}from"./index-CM4ztnu5.js";function o(t){return{id:String(t.id),projectId:String(t.projectId),projectColor:t.projectColor,title:t.title,statusFieldId:String(t.statusFieldId),doneOptionId:t.doneOptionId,dueDate:t.dueDate}}async function i(){const t=await e("/api/today");return{overdue:(t.overdue??[]).map(o),today:(t.today??[]).map(o)}}export{i as f};

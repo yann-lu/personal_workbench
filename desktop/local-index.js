@@ -6,7 +6,16 @@ const MAX_DEPTH = 12
 const MAX_FILES = 5000
 const MAX_FILE_SIZE = 2 * 1024 * 1024
 
-/** 本地只读索引。只有系统目录选择器可以增加根目录，页面只传不透明 ID。 */
+function slugifyTitle(title) {
+  const slug = String(title)
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, '-')
+    .replace(/\s+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return slug || 'note'
+}
+
+/** 授权目录内 Markdown 索引与读写。只有系统目录选择器可新增根目录，页面只使用不透明 ID。 */
 function createLocalIndex(stateFile, openPath) {
   let state = { roots: [], files: {}, resources: {} }
 
@@ -84,6 +93,213 @@ function createLocalIndex(stateFile, openPath) {
   function excluded(root, relative) {
     const normalized = relative.split(path.sep).join('/')
     return root.excludes.some((entry) => normalized === entry || normalized.startsWith(`${entry}/`))
+  }
+
+  function rootById(rootId) {
+    const root = state.roots.find((item) => item.id === rootId)
+    if (!root) throw new Error('目录未授权')
+    return root
+  }
+
+  function normalizeRelative(relative, { allowEmpty = false } = {}) {
+    if (typeof relative !== 'string') throw new Error('路径无效')
+    const cleaned = relative.replaceAll('\\', '/').replace(/^\/+|\/+$/g, '')
+    if (!cleaned && !allowEmpty) throw new Error('路径无效')
+    if (path.isAbsolute(relative)) throw new Error('路径须为目录内相对路径')
+    for (const part of cleaned.split('/').filter(Boolean)) {
+      if (part === '..' || part === '.' || part.startsWith('.')) throw new Error('路径非法')
+    }
+    return cleaned
+  }
+
+  function titleFromContent(content, relative) {
+    return content.match(/^#\s+(.+)$/m)?.[1]?.trim() || path.basename(relative, '.md')
+  }
+
+  async function assertMarkdownInRoot(root, relative) {
+    if (!relative || !relative.toLowerCase().endsWith('.md')) throw new Error('仅支持 Markdown 文件')
+    if (excluded(root, relative)) throw new Error('路径已排除')
+    const absolute = path.join(root.path, relative)
+    let stat
+    try {
+      stat = await fs.lstat(absolute)
+    } catch (error) {
+      if (error.code === 'ENOENT') throw new Error('文件不存在')
+      throw error
+    }
+    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('路径不是普通文件')
+    const real = await fs.realpath(absolute)
+    const inside = path.relative(root.path, real)
+    if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) throw new Error('文件已越出授权目录')
+    if (!real.toLowerCase().endsWith('.md')) throw new Error('仅支持 Markdown 文件')
+    return { absolute, real, stat }
+  }
+
+  async function atomicWriteFile(target, content) {
+    const tmp = `${target}.${crypto.randomUUID()}.tmp`
+    await fs.writeFile(tmp, content, { encoding: 'utf8', mode: 0o644 })
+    await fs.rename(tmp, target)
+  }
+
+  function compareNodes(a, b) {
+    if (a.type !== b.type) return a.type === 'folder' ? -1 : 1
+    return a.name.localeCompare(b.name, 'zh-CN')
+  }
+
+  function mergeTreeFolder(children, folderName, folderRel) {
+    let folder = children.find((item) => item.type === 'folder' && item.name === folderName)
+    if (!folder) {
+      folder = { type: 'folder', name: folderName, relativePath: folderRel, children: [] }
+      children.push(folder)
+    }
+    return folder.children
+  }
+
+  async function fileTree(rootId) {
+    const root = rootById(rootId)
+    await refreshRoot(root)
+    const children = []
+    for (const [id, file] of Object.entries(state.files)) {
+      if (file.rootId !== root.id) continue
+      const rel = file.relative.split(path.sep).join('/')
+      const parts = rel.split('/')
+      const fileName = parts.pop()
+      let bucket = children
+      let prefix = ''
+      for (const part of parts) {
+        prefix = prefix ? `${prefix}/${part}` : part
+        bucket = mergeTreeFolder(bucket, part, prefix)
+      }
+      bucket.push({
+        type: 'file',
+        name: fileName,
+        relativePath: rel,
+        title: file.title,
+        mtimeMs: file.mtimeMs,
+        mtime: file.updatedAt,
+        id,
+      })
+    }
+    function sortTree(nodes) {
+      nodes.sort(compareNodes)
+      for (const node of nodes) {
+        if (node.type === 'folder' && node.children) sortTree(node.children)
+      }
+    }
+    sortTree(children)
+    return {
+      rootId: root.id,
+      rootName: root.name,
+      kind: root.kind,
+      children,
+    }
+  }
+
+  async function readNote(id) {
+    const file = state.files[id]
+    const root = file && state.roots.find((item) => item.id === file.rootId)
+    if (!root) throw new Error('文件未授权')
+    const { real, stat } = await assertMarkdownInRoot(root, file.relative)
+    const content = await fs.readFile(real, 'utf8')
+    const title = titleFromContent(content, file.relative)
+    state.files[id] = {
+      ...file,
+      title,
+      content,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      updatedAt: stat.mtime.toISOString(),
+    }
+    await save()
+    return {
+      id,
+      content,
+      title,
+      relativePath: file.relative.split(path.sep).join('/'),
+      root: root.name,
+      rootId: root.id,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      updatedAt: stat.mtime.toISOString(),
+    }
+  }
+
+  async function saveNote(id, content, expectedMtimeMs) {
+    if (typeof content !== 'string') throw new Error('内容无效')
+    if (Buffer.byteLength(content, 'utf8') > MAX_FILE_SIZE) throw new Error('文件过大')
+    const file = state.files[id]
+    const root = file && state.roots.find((item) => item.id === file.rootId)
+    if (!root) throw new Error('文件未授权')
+    const { real, stat } = await assertMarkdownInRoot(root, file.relative)
+    if (expectedMtimeMs != null && Number(expectedMtimeMs) !== stat.mtimeMs) {
+      return {
+        stale: true,
+        mtimeMs: stat.mtimeMs,
+        updatedAt: stat.mtime.toISOString(),
+      }
+    }
+    await atomicWriteFile(real, content)
+    const next = await fs.stat(real)
+    const title = titleFromContent(content, file.relative)
+    state.files[id] = {
+      ...file,
+      title,
+      content,
+      mtimeMs: next.mtimeMs,
+      size: next.size,
+      updatedAt: next.mtime.toISOString(),
+    }
+    await save()
+    return {
+      stale: false,
+      mtimeMs: next.mtimeMs,
+      updatedAt: next.mtime.toISOString(),
+      title,
+    }
+  }
+
+  async function createFolder(rootId, relativePath) {
+    const root = rootById(rootId)
+    const rel = normalizeRelative(relativePath, { allowEmpty: false })
+    if (rel.toLowerCase().endsWith('.md')) throw new Error('文件夹路径无效')
+    if (excluded(root, rel)) throw new Error('路径已排除')
+    const absolute = path.join(root.path, ...rel.split('/'))
+    if (await fs.stat(absolute).catch(() => null)) throw new Error('路径已存在')
+    const parent = path.dirname(absolute)
+    await fs.mkdir(parent, { recursive: true })
+    const parentReal = await fs.realpath(parent)
+    const inside = path.relative(root.path, parentReal)
+    if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) throw new Error('路径越界')
+    await fs.mkdir(absolute, { recursive: false })
+    return { relativePath: rel }
+  }
+
+  async function createNote(rootId, relativeDir, title, content) {
+    const root = rootById(rootId)
+    if (typeof title !== 'string' || !title.trim() || title.length > 200) throw new Error('标题无效')
+    const dir = normalizeRelative(relativeDir || '', { allowEmpty: true })
+    const name = `${slugifyTitle(title)}.md`
+    const relative = dir ? `${dir}/${name}` : name
+    normalizeRelative(relative)
+    const absolute = path.join(root.path, ...relative.split('/'))
+    if (excluded(root, relative)) throw new Error('路径已排除')
+    try {
+      await fs.access(absolute)
+      throw new Error('文件已存在')
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    }
+    if (dir) await fs.mkdir(path.dirname(absolute), { recursive: true })
+    const body = typeof content === 'string' && content.trim()
+      ? content
+      : `# ${title.trim()}\n\n`
+    if (Buffer.byteLength(body, 'utf8') > MAX_FILE_SIZE) throw new Error('文件过大')
+    await atomicWriteFile(absolute, body)
+    await refreshRoot(root)
+    const key = `${root.id}:${relative}`
+    const entry = Object.entries(state.files).find(([, item]) => item.key === key)
+    if (!entry) throw new Error('创建后索引失败')
+    return { id: entry[0], relativePath: relative, title: titleFromContent(body, relative) }
   }
 
   async function refreshRoot(root) {
@@ -225,8 +441,26 @@ function createLocalIndex(stateFile, openPath) {
     if (error) throw new Error('无法打开本地资源')
   }
 
-  return { load, roots, addRoot, setExcludes, removeRoot, refreshAll, search, recent, openFile,
-    resources, addResource, removeResource, openResource }
+  return {
+    load,
+    roots,
+    addRoot,
+    setExcludes,
+    removeRoot,
+    refreshAll,
+    search,
+    recent,
+    openFile,
+    fileTree,
+    readNote,
+    saveNote,
+    createNote,
+    createFolder,
+    resources,
+    addResource,
+    removeResource,
+    openResource,
+  }
 }
 
 module.exports = { createLocalIndex }
