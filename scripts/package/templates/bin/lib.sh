@@ -20,7 +20,7 @@ resolve_java() {
 
 load_cloud_env() {
   local f="$PKG_ROOT/config/cloud.env"
-  [[ -f "$f" ]] || die "缺少 $f：请从 config/cloud.env.example 复制并填写 SSH 信息。"
+  [[ -f "$f" ]] || die "缺少 ${f}：请从 config/cloud.env.example 复制并填写 SSH 信息。"
   # shellcheck disable=SC1090
   set -a; source "$f"; set +a
   : "${WORKBENCH_SSH_HOST:?}"
@@ -46,6 +46,64 @@ load_desktop_env() {
   export WORKBENCH_HTTPS_HOST WORKBENCH_HTTPS_PORT WORKBENCH_LOCAL_PORT
   WORKBENCH_HTTPS_ORIGIN="https://${WORKBENCH_HTTPS_HOST}:${WORKBENCH_HTTPS_PORT}/"
   export WORKBENCH_HTTPS_ORIGIN
+}
+
+resolve_mkcert() {
+  if [[ -n "${WORKBENCH_MKCERT_BIN:-}" && -x "${WORKBENCH_MKCERT_BIN}" ]]; then
+    echo "$WORKBENCH_MKCERT_BIN"
+    return
+  fi
+  command -v mkcert >/dev/null 2>&1 || die "未找到 mkcert。请执行：brew install mkcert"
+  command -v mkcert
+}
+
+# mkcert 会调用 keytool 读写 Java 信任库，且按 "$JAVA_HOME/lib/security/cacerts" 拼路径。
+# Homebrew 的 /opt/homebrew/opt/openjdk 只是前缀目录（真正的 Home 在 libexec/.../Contents/Home），
+# 用它当 JAVA_HOME 时 keystore 路径为空，keytool 报 "Keystore file does not exist:"。
+java_home_for_keytool() {
+  local home="${1:-}"
+  [[ -n "$home" && -x "$home/bin/keytool" && -f "$home/lib/security/cacerts" ]]
+}
+
+resolve_keytool_java_home() {
+  local candidate
+  if java_home_for_keytool "${JAVA_HOME:-}"; then
+    echo "$JAVA_HOME"
+    return 0
+  fi
+  if [[ -x /usr/libexec/java_home ]]; then
+    candidate="$(/usr/libexec/java_home -v 17 2>/dev/null || true)"
+    if java_home_for_keytool "$candidate"; then
+      echo "$candidate"
+      return 0
+    fi
+  fi
+  for candidate in \
+    "/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home" \
+    "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"; do
+    if java_home_for_keytool "$candidate"; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+port_listening() {
+  lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
+}
+
+pid_on_port() {
+  lsof -nP -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null | head -n 1 || true
+}
+
+wait_port() {
+  local port="$1" tries="${2:-20}" i
+  for ((i = 1; i <= tries; i++)); do
+    port_listening "$port" && return 0
+    sleep 0.5
+  done
+  return 1
 }
 
 resolve_caddy() {
@@ -79,3 +137,42 @@ resolve_desktop_app() {
 }
 
 ensure_run_dir() { mkdir -p "$PKG_ROOT/run" "$PKG_ROOT/data" "$PKG_ROOT/uploads" "$PKG_ROOT/logs" "$PKG_ROOT/config/desktop-https/certs"; }
+
+# 更新 ~/.workbench-desktop.json 的 cloudUrl/trustedOrigin，保留其余字段。
+# 优先用 node；非交互 shell（如新开终端未加载 nvm）里没有 node 时退回系统 python3。
+write_desktop_config() {
+  local origin="$1" file="$HOME/.workbench-desktop.json"
+  if command -v node >/dev/null 2>&1; then
+    node - "$origin" "$file" <<'NODE'
+const fs = require('node:fs')
+const [origin, file] = process.argv.slice(2)
+let cfg = {}
+try { cfg = JSON.parse(fs.readFileSync(file, 'utf8')) } catch {}
+cfg.cloudUrl = origin
+cfg.trustedOrigin = origin
+fs.writeFileSync(file, `${JSON.stringify(cfg, null, 2)}\n`, 'utf8')
+console.log(`已更新 ${file}`)
+NODE
+    return
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "$origin" "$file" <<'PY'
+import json, sys
+origin, file = sys.argv[1], sys.argv[2]
+cfg = {}
+try:
+    with open(file, encoding='utf-8') as fh:
+        cfg = json.load(fh)
+except Exception:
+    pass
+cfg['cloudUrl'] = origin
+cfg['trustedOrigin'] = origin
+with open(file, 'w', encoding='utf-8') as fh:
+    json.dump(cfg, fh, indent=2, ensure_ascii=False)
+    fh.write('\n')
+print(f'已更新 {file}')
+PY
+    return
+  fi
+  die "需要 node 或 python3 写入 ${file}"
+}

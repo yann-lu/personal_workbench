@@ -7,32 +7,41 @@ ensure_run_dir
 load_desktop_env
 
 CERT_DIR="$PKG_ROOT/config/desktop-https/certs"
+CERT_FILE="$CERT_DIR/workbench.pem"
+KEY_FILE="$CERT_DIR/workbench-key.pem"
 mkdir -p "$CERT_DIR"
-
-resolve_mkcert() {
-  if [[ -n "${WORKBENCH_MKCERT_BIN:-}" && -x "${WORKBENCH_MKCERT_BIN}" ]]; then
-    echo "$WORKBENCH_MKCERT_BIN"
-    return
-  fi
-  command -v mkcert >/dev/null 2>&1 || die "未找到 mkcert。请执行：brew install mkcert"
-  command -v mkcert
-}
 
 MKCERT="$(resolve_mkcert)"
 CADDY="$(resolve_caddy)"
 
-if [[ ! -f "$CERT_DIR/workbench.pem" || ! -f "$CERT_DIR/workbench-key.pem" ]]; then
+# JAVA_HOME=/opt/homebrew/opt/openjdk 这类前缀目录会让 mkcert 调 keytool 时报
+# "Keystore file does not exist:"，因此显式给 mkcert 一个可用的 JAVA_HOME，否则临时清空。
+MKCERT_ENV=(env -u JAVA_HOME)
+if KEYTOOL_JAVA_HOME="$(resolve_keytool_java_home)"; then
+  echo ">> mkcert 使用 JAVA_HOME=${KEYTOOL_JAVA_HOME}（keytool 可写 Java 信任库）"
+  MKCERT_ENV=(env JAVA_HOME="${KEYTOOL_JAVA_HOME}")
+fi
+
+if [[ ! -s "$CERT_FILE" || ! -s "$KEY_FILE" ]]; then
+  rm -f "$CERT_FILE" "$KEY_FILE"
   echo ">> 安装 mkcert 本地 CA（首次可能弹出钥匙串「始终信任」，用于消除 Electron/浏览器证书错误）"
-  if ! "$MKCERT" -install; then
-    echo "WARN: mkcert -install 未成功；可稍后手动运行，或将 $( "$MKCERT" -CAROOT )/rootCA.pem 加入钥匙串并设为始终信任。"
+  if ! "${MKCERT_ENV[@]}" "$MKCERT" -install; then
+    echo "WARN: mkcert -install 未成功；可稍后手动运行，或将 $( "${MKCERT_ENV[@]}" "$MKCERT" -CAROOT )/rootCA.pem 加入钥匙串并设为始终信任。" >&2
   fi
   SAN=( "$WORKBENCH_HTTPS_HOST" localhost 127.0.0.1 )
   if [[ "$WORKBENCH_HTTPS_HOST" != "127.0.0.1" && "$WORKBENCH_HTTPS_HOST" != "localhost" ]]; then
     SAN+=( 127.0.0.1 )
   fi
   echo ">> 签发证书：${SAN[*]}"
-  "$MKCERT" -cert-file "$CERT_DIR/workbench.pem" -key-file "$CERT_DIR/workbench-key.pem" "${SAN[@]}"
+  if ! "${MKCERT_ENV[@]}" "$MKCERT" -cert-file "$CERT_FILE" -key-file "$KEY_FILE" "${SAN[@]}"; then
+    die "签发证书失败（${CERT_DIR}）。若为 JAVA_HOME/keytool 问题，可尝试：JAVA_HOME= $0"
+  fi
 fi
+
+if [[ ! -s "$CERT_FILE" || ! -s "$KEY_FILE" ]]; then
+  die "证书文件缺失或为空：${CERT_FILE} / ${KEY_FILE}，未生成 Caddyfile"
+fi
+chmod 600 "$KEY_FILE" 2>/dev/null || true
 
 CF="$PKG_ROOT/config/desktop-https/Caddyfile"
 cat >"$CF" <<EOF
@@ -46,6 +55,8 @@ https://${WORKBENCH_HTTPS_HOST}:${WORKBENCH_HTTPS_PORT} {
 }
 EOF
 
-"$CADDY" validate --config "$CF" >/dev/null 2>&1
+if ! "$CADDY" validate --config "$CF" >/dev/null 2>&1; then
+  die "Caddyfile 校验失败：${CF}（证书：${CERT_FILE}）"
+fi
 echo "HTTPS 配置就绪：${WORKBENCH_HTTPS_ORIGIN} -> http://127.0.0.1:${WORKBENCH_LOCAL_PORT:-19080}/"
 echo "Caddyfile: $CF"

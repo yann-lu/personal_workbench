@@ -654,7 +654,7 @@ function assertTrusted(event) {
   }
 }
 
-function createWindow() {
+async function createWindow() {
   mainWindow = new BrowserWindow({
     width: config.window.width,
     height: config.window.height,
@@ -672,6 +672,9 @@ function createWindow() {
 
   const origin = trustedOrigin(config)
   if (origin) {
+    // 清掉磁盘 HTTP 缓存：旧 index.html 引用的 hash 资源可能已被新包删除，留着会白屏
+    const session = mainWindow.webContents.session
+    await session.clearCache().catch(() => {})
     mainWindow.loadURL(config.cloudUrl)
   } else {
     mainWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(
@@ -804,7 +807,7 @@ app.whenReady().then(async () => {
   localIndex = createLocalIndex(path.join(app.getPath('userData'), 'local-markdown-index.json'),
     (file) => shell.openPath(file))
   await localIndex.load()
-  createWindow()
+  await createWindow()
 })
 
 app.on('window-all-closed', () => {
