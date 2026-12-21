@@ -110,7 +110,7 @@ const normalizedConfig = computed(() =>
 </script>
 
 <template>
-  <div class="flex h-full flex-col">
+  <div class="flex h-full min-w-0 flex-col bg-surface md:mx-5 md:my-5 md:h-[calc(100%-40px)] md:rounded-2xl md:border md:border-line md:shadow-[var(--shadow-soft)]">
     <template v-if="loading">
       <div class="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2">
         <Skeleton width="120px" height="26px" />
@@ -131,7 +131,7 @@ const normalizedConfig = computed(() =>
     </template>
 
     <template v-else-if="!activeView">
-      <EmptyState title="视图不存在" hint="该视图可能已被删除。" cta="回到项目" />
+      <EmptyState title="视图不存在" hint="该视图可能已被删除。" cta="回到项目" @action="router.replace('/p/' + projectId)" />
     </template>
 
     <template v-else>
@@ -140,7 +140,7 @@ const normalizedConfig = computed(() =>
         :fields="fields"
         :view="activeView"
       />
-      <div class="min-h-0 flex-1">
+      <div class="min-h-0 flex-1 overflow-hidden md:rounded-b-2xl">
         <TableView
           v-if="activeView.type === 'table'"
           :key="activeView.id"

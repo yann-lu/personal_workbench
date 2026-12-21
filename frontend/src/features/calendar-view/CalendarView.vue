@@ -211,18 +211,18 @@ async function onDrop(cell: DayCell, e: DragEvent) {
       </div>
 
       <!-- 星期表头 -->
-      <div class="grid shrink-0 grid-cols-7 border-b border-[var(--border)]">
+      <div class="grid shrink-0 grid-cols-7 bg-subtle border-b border-[var(--border)]">
         <div
           v-for="w in WEEKDAYS"
           :key="w"
-          class="py-1.5 text-center text-[11px] text-[var(--text-faint)]"
+          class="py-2.5 text-center text-xs font-medium text-muted"
         >
           {{ w }}
         </div>
       </div>
 
       <!-- 月网格：动态行数（5/6 行），格子高度固定 96px 不做密度联动 -->
-      <div class="min-h-0 flex-1 overflow-y-auto">
+      <div class="grid min-h-0 flex-1 auto-rows-fr overflow-y-auto">
         <div
           v-for="(row, ri) in weekRows"
           :key="ri"
@@ -232,14 +232,14 @@ async function onDrop(cell: DayCell, e: DragEvent) {
           <div
             v-for="cell in row"
             :key="cell.key"
-            class="min-h-[96px] border-r border-[var(--border)] p-1.5 transition-colors last:border-r-0"
+            class="min-w-0 min-h-[104px] bg-surface border-r border-[var(--border)] p-1.5 transition-colors last:border-r-0"
             :class="dragOverKey === cell.key ? 'bg-[var(--accent-soft)] ring-1 ring-inset ring-[var(--accent)]' : ''"
             @dragover.prevent="dragOverKey = cell.key"
             @drop.prevent="onDrop(cell, $event)"
           >
             <div class="mb-1 px-0.5">
               <span
-                class="tnum flex h-[18px] w-[18px] items-center justify-center rounded-full text-[11px]"
+                class="tnum flex size-6 items-center justify-center rounded-full text-xs font-semibold"
                 :class="cell.today
                   ? 'bg-[var(--accent)] font-semibold text-[var(--accent-contrast)]'
                   : cell.inMonth
@@ -253,7 +253,7 @@ async function onDrop(cell: DayCell, e: DragEvent) {
               <button
                 v-for="task in cell.tasks.slice(0, 3)"
                 :key="task.id"
-                class="flex h-5 w-full items-center gap-1 rounded-[5px] bg-[var(--bg-subtle)] px-1.5 text-left text-[11px] text-[var(--text)] transition-colors hover:bg-[var(--bg-selected)]"
+                 :title="task.title" class="flex h-6 w-full items-center gap-1 rounded-[5px] border-l-2 border-accent bg-accent-soft px-1.5 text-left text-[11px] text-[var(--text)] transition-colors hover:bg-[var(--bg-selected)]"
                 draggable="true"
                 @dragstart="onDragStart(task, cell.key, $event)"
                 @dragend="onDragEnd"

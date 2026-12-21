@@ -29,9 +29,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
         class="fixed inset-0 z-[150] flex items-center justify-center p-4"
         @pointerdown.self="emit('close')"
       >
-        <div class="absolute inset-0 bg-black/30 backdrop-blur-[2px]" />
+        <div class="pointer-events-none absolute inset-0 bg-slate-950/45" />
         <div
-          class="relative w-full rounded-[16px] border border-[var(--border)] bg-[var(--bg-surface)] shadow-[var(--shadow-pop)] anim-pop"
+          role="dialog" aria-modal="true" :aria-label="title"
+          class="relative max-h-[92dvh] overflow-y-auto w-full rounded-[16px] border border-[var(--border)] bg-[var(--bg-surface)] shadow-[var(--shadow-pop)] anim-pop"
           :style="{ maxWidth: `${width}px` }"
         >
           <div
@@ -42,6 +43,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
             <slot name="header" />
             <button
               class="text-[var(--text-muted)] hover:text-[var(--text)] p-1.5 rounded-full hover:bg-[var(--bg-hover)] -mr-1.5"
+              aria-label="关闭"
               @click="emit('close')"
             >
               <X :size="17" />
@@ -50,7 +52,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
           <div class="px-6 py-3">
             <slot />
           </div>
-          <div v-if="$slots.footer" class="flex justify-end gap-2 px-6 pb-5 pt-1">
+          <div v-if="$slots.footer" class="flex justify-end gap-2 border-t border-line bg-app px-6 py-4">
             <slot name="footer" />
           </div>
         </div>

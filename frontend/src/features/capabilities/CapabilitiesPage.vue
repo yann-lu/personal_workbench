@@ -232,7 +232,7 @@ async function confirmBatchDelete(): Promise<void> {
 
 <template>
   <div class="h-full overflow-y-auto">
-    <div class="anim-view mx-auto max-w-[1080px] px-6 pt-8 pb-12 md:px-10">
+    <div class="page anim-view">
       <header class="flex flex-wrap items-start gap-3">
         <div>
           <h1 class="text-[24px] font-extrabold leading-tight tracking-tight text-[var(--text-strong)]">
@@ -242,7 +242,7 @@ async function confirmBatchDelete(): Promise<void> {
             记录好用的 MCP、Skill 与 Function Calling，需要时随时取用。
           </p>
         </div>
-        <div class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
           <template v-if="selectMode">
             <span class="text-[12px] text-[var(--text-muted)]">已选 {{ selectedIds.size }} 项</span>
             <Button size="sm" variant="subtle" @click="toggleSelectAll">
@@ -280,14 +280,14 @@ async function confirmBatchDelete(): Promise<void> {
       </div>
 
       <!-- 类型 Tab -->
-      <div class="mt-6 flex items-center gap-1 border-b border-[var(--border)]">
+      <div class="panel mt-6 flex flex-wrap items-center gap-1 rounded-b-none px-3 py-2" style="padding:10px 14px">
         <button
           v-for="tab in typeTabs"
           :key="tab.key"
-          class="-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] transition-colors"
+          class="flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] transition-colors"
           :class="
             activeType === tab.key
-              ? 'border-[var(--accent)] font-semibold text-[var(--text-strong)]'
+              ? 'bg-accent-soft font-semibold text-accent'
               : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text)]'
           "
           @click="activeType = tab.key"
@@ -299,7 +299,7 @@ async function confirmBatchDelete(): Promise<void> {
       </div>
 
       <!-- 工具栏 -->
-      <div class="mt-3 flex flex-wrap items-center gap-2">
+      <div class="panel flex flex-wrap items-center gap-2 rounded-t-none border-t-0" style="padding:14px 18px">
         <div class="relative min-w-[200px] max-w-[320px] flex-1">
           <Search :size="14" class="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" />
           <input

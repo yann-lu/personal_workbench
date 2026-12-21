@@ -1,36 +1,32 @@
 @import 'tailwindcss';
 
-/*
-  Workbench · Pine & Ink
-  暖石色中性层 + 墨绿单一强调色。层次靠「画布 tint → 白色表面」的明度差 + 发丝线表达，
-  强调色只出现在动作与选中态；状态色只存在于内容标签。
-  圆角尺度：tag 5 / control 8 / card·pop 12 / modal 16。
-*/
-
+/* 山海 · 雾灰画布、墨青导航、松石强调色 */
 /* ============ Theme: light (default) ============ */
 :root,
 [data-theme='light'] {
-  --bg-app: #edebe6;
+  color-scheme: light;
+  --sky: #e0f1ec;
+  --bg-app: #f4f7f9;
   --bg-surface: #ffffff;
-  --bg-subtle: #f4f2ee;
-  --bg-hover: rgba(32, 29, 26, 0.05);
-  --bg-selected: rgba(20, 118, 76, 0.1);
-  --border: #e5e1da;
-  --border-strong: #d2cdc4;
-  --text-strong: #201d1a;
-  --text: #46433e;
-  --text-muted: #78726a;
-  --text-faint: #a39d93;
-  --accent: #14764c;
-  --accent-hover: #0e6340;
-  --accent-soft: rgba(20, 118, 76, 0.11);
+  --bg-subtle: #f0f4f6;
+  --bg-hover: rgba(29, 53, 69, 0.035);
+  --bg-selected: rgba(0, 123, 112, 0.1);
+  --border: #e0e7eb;
+  --border-strong: #c1cfd7;
+  --text-strong: #162b39;
+  --text: #344958;
+  --text-muted: #607481;
+  --text-faint: #738693;
+  --accent: #007b70;
+  --accent-hover: #006359;
+  --accent-soft: rgba(0, 123, 112, 0.11);
   --accent-contrast: #ffffff;
   --success: #1e8a55;
   --warning: #a16207;
   --danger: #d13d2e;
   --info: #2c6ca8;
-  --shadow-soft: 0 1px 2px rgba(32, 29, 26, 0.04), 0 3px 12px rgba(32, 29, 26, 0.05);
-  --shadow-pop: 0 2px 6px rgba(32, 29, 26, 0.06), 0 20px 48px rgba(32, 29, 26, 0.14);
+  --shadow-soft: 0 1px 2px rgba(29, 53, 69, 0.04), 0 4px 14px rgba(29, 53, 69, 0.035);
+  --shadow-pop: 0 2px 6px rgba(29, 53, 69, 0.06), 0 16px 44px rgba(29, 53, 69, 0.14);
   --noise-opacity: 0;
 
   --tag-gray-soft: rgba(113, 107, 99, 0.11);
@@ -74,35 +70,37 @@
   --tag-purple-dot: #9671c8;
 
   /* 布局表面：侧栏坐在画布 tint 上，内容区为白色表面，明度差即层次 */
-  --bg-sidebar: #f2f0eb;
+  --bg-sidebar: #142c38;
   --bg-toolbar: #ffffff;
-  --bg-inline: #efece6;
-  --control-border: #d6d1c8;
+  --bg-inline: #e7eef2;
+  --control-border: #cad6dd;
 }
 
 /* ============ Theme: dark ============ */
 [data-theme='dark'] {
-  --bg-app: #131110;
-  --bg-surface: #1b1917;
-  --bg-subtle: #252220;
+  color-scheme: dark;
+  --sky: #1c3a41;
+  --bg-app: #0e1922;
+  --bg-surface: #172631;
+  --bg-subtle: #203541;
   --bg-hover: rgba(244, 241, 236, 0.06);
-  --bg-selected: rgba(76, 184, 127, 0.16);
+  --bg-selected: rgba(87, 214, 190, 0.16);
   --border: rgba(244, 241, 236, 0.09);
   --border-strong: rgba(244, 241, 236, 0.17);
-  --text-strong: #f1efeb;
-  --text: #d5d1ca;
-  --text-muted: #9b958b;
-  --text-faint: #6d6760;
-  --accent: #4cb87f;
-  --accent-hover: #66c795;
-  --accent-soft: rgba(76, 184, 127, 0.18);
+  --text-strong: #eff7fa;
+  --text: #c4d5df;
+  --text-muted: #a0b6c3;
+  --text-faint: #889fad;
+  --accent: #57d6be;
+  --accent-hover: #86e6d2;
+  --accent-soft: rgba(87, 214, 190, 0.18);
   --accent-contrast: #0f2418;
   --success: #3fae72;
   --warning: #d19a3f;
   --danger: #e8655a;
   --info: #61a5da;
-  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.32), 0 3px 12px rgba(0, 0, 0, 0.28);
-  --shadow-pop: 0 2px 6px rgba(0, 0, 0, 0.4), 0 20px 48px rgba(0, 0, 0, 0.55);
+  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.32), 0 4px 14px rgba(0, 0, 0, 0.28);
+  --shadow-pop: 0 2px 6px rgba(0, 0, 0, 0.4), 0 16px 44px rgba(0, 0, 0, 0.55);
   --noise-opacity: 0;
 
   --tag-gray-soft: rgba(158, 152, 143, 0.16);
@@ -146,9 +144,9 @@
   --tag-purple-dot: #9671c8;
 
   /* 布局表面 */
-  --bg-sidebar: #171514;
-  --bg-toolbar: #1b1917;
-  --bg-inline: #252220;
+  --bg-sidebar: #0b161f;
+  --bg-toolbar: #172631;
+  --bg-inline: #203541;
   --control-border: rgba(244, 241, 236, 0.14);
 }
 
@@ -158,9 +156,9 @@
 /* 石墨 Graphite */
 [data-theme='light'][data-skin='graphite'] {
   --accent: #26231f;
-  --accent-hover: #131110;
-  --accent-soft: rgba(32, 29, 26, 0.08);
-  --bg-selected: rgba(32, 29, 26, 0.07);
+  --accent-hover: #0e1922;
+  --accent-soft: rgba(29, 53, 69, 0.08);
+  --bg-selected: rgba(29, 53, 69, 0.07);
   --accent-contrast: #ffffff;
 }
 [data-theme='dark'][data-skin='graphite'] {
@@ -168,7 +166,7 @@
   --accent-hover: #f7f5f1;
   --accent-soft: rgba(244, 241, 236, 0.15);
   --bg-selected: rgba(244, 241, 236, 0.12);
-  --accent-contrast: #1b1917;
+  --accent-contrast: #172631;
 }
 
 /* 靛紫 Indigo */

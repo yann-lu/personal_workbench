@@ -138,7 +138,7 @@ onMounted(() => {
 
 <template>
   <div class="h-full overflow-y-auto">
-    <div class="anim-view w-full px-8 pt-10 pb-10">
+    <div class="page anim-view">
       <header class="mb-6">
         <h1 class="text-[22px] font-bold tracking-tight text-[var(--text-strong)]">今日</h1>
         <p class="mt-1 text-[12.5px] text-[var(--text-muted)]">{{ dateLabel }}</p>
@@ -157,8 +157,8 @@ onMounted(() => {
       </div>
 
       <template v-else>
-        <section v-for="section in sections" :key="section.key" class="mb-7 last:mb-0">
-          <h2 class="mb-1 flex items-center gap-2 text-[12px] font-bold text-[var(--text-muted)]">
+        <section v-for="section in sections" :key="section.key" class="panel mb-5 last:mb-0">
+          <h2 class="section-title border-b border-line pb-3">
             {{ section.label }}
             <span
               class="tnum"
@@ -186,7 +186,7 @@ onMounted(() => {
               <button
                 type="button"
                 class="min-w-0 flex-1 truncate text-left text-[13.5px] text-[var(--text)] transition-colors duration-[var(--dur-micro)] hover:text-[var(--text-strong)]"
-                @click="openTask(task)"
+                :title="task.title" @click="openTask(task)"
               >{{ task.title }}</button>
               <span
                 class="h-2 w-2 shrink-0 rounded-full"
@@ -205,10 +205,8 @@ onMounted(() => {
             </TransitionGroup>
           </template>
 
-          <p v-else class="flex h-12 items-center gap-2 text-[13px] text-[var(--text-faint)]">
-            设了截止日期的任务会出现在这里
-            <button type="button" class="text-[var(--accent)] hover:underline" @click="goInbox">去收件箱</button>
-          </p>
+          <EmptyState v-else class="border-none shadow-none" variant="done" title="今天没有到期的任务"
+            hint="为任务设置截止日期后，就可以在这里跟进。" cta="去收件箱" @action="goInbox" />
         </section>
       </template>
     </div>

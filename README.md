@@ -2,7 +2,7 @@
 
 单人使用的个人工作台，用「多维表格」管理项目任务，并为每个任务提供可写 Markdown、可贴图片的独立详情页。服务可部署在本机或云端，Mac 授权目录的资料只保存在本机。
 
-现有设计见 [`docs/01-设计文档.md`](docs/01-设计文档.md)；项目现状与约定见 [`PROJECT.md`](PROJECT.md)。
+现有设计见 [`docs/01-设计文档.md`](docs/01-设计文档.md)；项目现状、约定与新版 UI 规范见 [`PROJECT.md`](PROJECT.md)。
 需求、排障、本地 Markdown 索引与云端/本地数据边界见 [`docs/02-工作台能力扩展方案.md`](docs/02-工作台能力扩展方案.md)（一期阶段 0–4 已增量实现；验收状态见文档）。
 
 ## 功能
@@ -13,6 +13,7 @@
 - 看板视图：按单选字段分列，卡片拖拽改状态
 - 多视图：每视图独立保存分组/筛选/排序/字段配置
 - 任务详情：独立 URL，Markdown 编辑器（斜杠菜单、源码/预览切换、图片粘贴/拖拽上传、代码高亮），800ms 防抖自动保存，沉浸写作模式
+- 今日、收件箱与工作台总览，集中处理到期任务、速记和跟进事项
 - 能力库：统一记录 MCP / Skill / Function Calling，支持类型/标签/状态/收藏、批量删除、Markdown 笔记、本地目录导入与配置复制；Mac 桌面版可扫描本地目录、从 Magpie 同步并一键安装
 - 需求与问题：需求复用现有 `task` 与项目状态；`/requirements` 默认服务端分页列表（`GET /api/requirements?page=&size=`，每页 20），点击进详情，「新增需求」/详情「编辑」显式进入表单；`/issues` 同款分页交互；`?new=1` 深链可直达新增；不带分页参数时接口仍返回数组（首页兼容）
 - AI 写入：MCP/CLI + `packages/workbench-client` 调用 `/api/ai/issues` 与 `/api/ai/requirements`（`record_*` 幂等键或规范化需求链接）；`wb_` 令牌可选 `scopes`（`issues`/`requirements`，省略=全量）；见 [`docs/03-ai-assistant-mcp-cli.md`](docs/03-ai-assistant-mcp-cli.md)
@@ -49,6 +50,13 @@ npm run dev
 ```
 
 访问 http://localhost:5173 或 http://127.0.0.1:5173（开发服务请用 `--host 127.0.0.1` 时后端须放行 `127.0.0.1` 来源，默认 CORS 模式已含 `http://127.0.0.1:*`）
+
+使用独立端口联调时，在 frontend 目录运行以下命令。后端需包含需求、问题、资源、搜索和能力库接口。仅检出前端快照并配合旧后端会出现 404。代理同时覆盖 /api 和 /uploads。
+
+```bash
+WORKBENCH_DEV_API_TARGET=http://127.0.0.1:18683 npm run dev -- --host 127.0.0.1 --port 15374 --strictPort
+npm run build  # 在另一终端执行类型检查和生产构建
+```
 
 > 说明：本机全局 Maven 配置中的镜像已失效，仓库内置 `backend/maven-settings.xml`（阿里云镜像），执行 mvn 时需加 `-s maven-settings.xml`。
 

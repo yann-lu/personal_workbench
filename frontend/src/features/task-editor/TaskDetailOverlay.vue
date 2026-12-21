@@ -46,6 +46,7 @@ const fields = computed<Field[]>(() =>
 const markdown = ref('')
 const version = ref(0)
 const ready = ref(false)
+const loadFailed = ref(false)
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error' | 'conflict'
 const status = ref<SaveStatus>('idle')
@@ -59,19 +60,17 @@ const DEBOUNCE = 800
 
 async function init() {
   ready.value = false
-  if (!taskStore.getTask(taskId.value)) {
-    await taskStore.loadFor(projectId.value)
-  }
-  if (fieldStore.fields(projectId.value).length === 0) {
-    await fieldStore.loadFor(projectId.value)
-  }
+  loadFailed.value = false
   try {
-    const content = await taskApi.getContent(taskId.value)
-    markdown.value = content.markdown
-    version.value = content.version
+    if (!taskStore.getTask(taskId.value)) await taskStore.loadFor(projectId.value)
+    if (!fieldStore.fields(projectId.value).length) await fieldStore.loadFor(projectId.value)
+    if (task.value) {
+      const content = await taskApi.getContent(taskId.value)
+      markdown.value = content.markdown
+      version.value = content.version
+    }
   } catch {
-    markdown.value = ''
-    version.value = 0
+    loadFailed.value = true
   }
   ready.value = true
 }
@@ -120,6 +119,7 @@ function onMarkdownChange(next: string) {
 }
 
 async function save() {
+  if (!ready.value || loadFailed.value || !task.value) return
   status.value = 'saving'
   try {
     const content = await taskApi.saveContent(taskId.value, markdown.value, version.value)
@@ -318,11 +318,11 @@ const statusText = computed(() => {
   <!-- 半透明遮罩（沉浸模式时不显示） -->
   <div
     v-if="!immersive"
-    class="fixed inset-0 z-[110] bg-black/20 backdrop-blur-[1px] anim-fade"
+    class="fixed inset-0 z-[110] bg-slate-950/40 anim-fade"
     @click="close"
   />
   <div
-    class="fixed right-0 top-0 z-[120] h-full overflow-y-auto shadow-[var(--shadow-pop)] anim-drawer border-l border-[var(--border)] bg-[var(--bg-surface)] w-full md:w-[56%] lg:w-[50%] xl:w-[46%]"
+    class="fixed right-0 top-0 z-[120] h-full overflow-y-auto shadow-[var(--shadow-pop)] anim-drawer border-l border-[var(--border)] bg-[var(--bg-surface)] w-full md:w-[min(740px,78vw)]"
     :class="immersive ? 'noise-bg' : ''"
     :style="immersive ? { width: '100%' } : undefined"
     @keydown="onKeydown"
@@ -331,15 +331,15 @@ const statusText = computed(() => {
     <!-- top chrome -->
     <div
       v-if="!immersive"
-      class="sticky top-0 z-20 flex h-12 items-center gap-2 border-b border-[var(--border)] bg-[var(--bg-surface)]/85 px-3 backdrop-blur-md"
+      class="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-[var(--border)] bg-[var(--bg-surface)]/85 px-3 backdrop-blur-md"
     >
       <button
         class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
-        @click="close"
+        aria-label="返回" @click="close"
       >
         <ArrowLeft :size="17" />
       </button>
-      <span class="text-[13px] text-[var(--text-muted)]">{{ task?.projectId ? '任务' : '' }}</span>
+      <span class="text-[13px] text-[var(--text-muted)]">{{ task?.projectId ? '任务详情 · #' + taskId : '' }}</span>
       <span class="flex-1" />
       <span
         class="flex items-center gap-1.5 text-[12px]"
@@ -365,13 +365,13 @@ const statusText = computed(() => {
       </span>
       <button
         class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--danger)]"
-        @click="deleteOpen = true"
+        aria-label="删除任务" :disabled="!task" @click="deleteOpen = true"
       >
         <Trash2 :size="16" />
       </button>
       <button
         class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
-        @click="immersive = true"
+        aria-label="进入沉浸模式" :disabled="!ready || !task || loadFailed" @click="immersive = true"
       >
         <Expand :size="16" />
       </button>
@@ -380,13 +380,16 @@ const statusText = computed(() => {
     <!-- immersive exit -->
     <button
       v-if="immersive"
-      class="fixed right-4 top-4 z-30 flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-muted)] opacity-0 transition-opacity hover:text-[var(--text)] focus:opacity-100"
-      @click="immersive = false"
+      class="fixed right-4 top-4 z-30 flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-muted)] opacity-70 transition-opacity hover:opacity-100 hover:text-[var(--text)] focus:opacity-100"
+      aria-label="退出沉浸模式" @click="immersive = false"
     >
       <Shrink :size="16" />
     </button>
 
-    <div v-if="ready && task" class="mx-auto px-6 py-10 pb-24" style="max-width:720px">
+    <div v-if="loadFailed" class="m-6 rounded-xl bg-app p-6" role="alert">
+      任务内容加载失败，请重试。<Button class="ml-3" @click="init">重试</Button>
+    </div>
+    <div v-else-if="ready && task" class="mx-auto px-6 py-10 pb-24" style="max-width:720px">
       <h1
         ref="titleRef"
         contenteditable="true"
@@ -396,7 +399,7 @@ const statusText = computed(() => {
       >{{ task.title }}</h1>
 
       <!-- field chips -->
-      <div v-if="!immersive" class="mb-10 grid grid-cols-[84px_1fr] gap-x-3 gap-y-1.5">
+      <div v-if="!immersive" class="mb-7 grid grid-cols-[82px_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-xl border border-line bg-app p-4">
         <template v-for="field in fields" :key="field.id">
           <span class="pt-1.5 text-[12px] text-[var(--text-muted)]">{{ fieldLabel(field) }}</span>
           <FieldChip :field="field" :summary="chipSummary(field)" :value="task.values[field.id]" @set="(v) => setField(field, v)" />
@@ -432,7 +435,7 @@ const statusText = computed(() => {
       </div>
 
       <!-- subtasks -->
-      <div class="mb-10">
+      <div class="mb-7 border-b border-line pb-5">
         <div class="mb-2 flex items-center gap-2 text-[12px]">
           <ListChecks :size="14" class="text-[var(--text-muted)]" />
           <span class="text-[var(--text-muted)]">子任务</span>
@@ -490,6 +493,9 @@ const statusText = computed(() => {
 
     <div v-else-if="ready" class="flex h-full items-center justify-center text-[var(--text-muted)] text-[13px]">
       任务不存在或已被删除。
+    </div>
+    <div v-else class="animate-pulse space-y-5 p-8" role="status" aria-label="加载任务">
+      <div class="h-8 w-1/2 rounded-lg bg-subtle" /><div class="h-48 rounded-xl bg-subtle" />
     </div>
   </div>
 

@@ -17,8 +17,8 @@ const themes = [
 
 // 强调色皮肤：色值固定取当前模式下的实际颜色（选择器不在皮肤作用域内）
 const skins: Array<{ key: SkinKey; label: string; light: string; dark: string; checkLight: string; checkDark: string }> = [
-  { key: 'pine', label: '松墨', light: '#14764c', dark: '#4cb87f', checkLight: '#ffffff', checkDark: '#0f2418' },
-  { key: 'graphite', label: '石墨', light: '#26231f', dark: '#ebe8e3', checkLight: '#ffffff', checkDark: '#1b1917' },
+  { key: 'pine', label: '松墨', light: '#007b70', dark: '#57d6be', checkLight: '#ffffff', checkDark: '#0f2418' },
+  { key: 'graphite', label: '石墨', light: '#26231f', dark: '#ebe8e3', checkLight: '#ffffff', checkDark: '#172631' },
   { key: 'indigo', label: '靛紫', light: '#535ecf', dark: '#7b85e8', checkLight: '#ffffff', checkDark: '#10132e' },
   { key: 'blue', label: '海蓝', light: '#2b67a8', dark: '#5f9fd4', checkLight: '#ffffff', checkDark: '#0c2136' },
   { key: 'orange', label: '暖橙', light: '#c25a1c', dark: '#ec8a4c', checkLight: '#ffffff', checkDark: '#2a1408' },
@@ -59,13 +59,13 @@ function toggleModuleHidden(key: MenuModuleKey): void {
 
 <template>
   <div class="h-full overflow-y-auto">
-    <div class="anim-view w-full max-w-[680px] px-8 pt-10 pb-10">
-      <h2 class="mb-1 text-[22px] font-bold tracking-tight text-[var(--text-strong)]">设置</h2>
-      <p class="mb-8 text-[13px] text-[var(--text-muted)]">偏好只保存在这台设备上。</p>
-
+    <div class="page anim-view">
+      <header><h1>设置</h1><p>外观与菜单偏好保存在当前设备上。</p></header>
+      <div class="grid items-start gap-5 lg:grid-cols-2">
+        <div class="grid gap-5">
       <!-- 外观：主题预览卡（卡片自身不在主题作用域内，两套色板在 scoped CSS 中硬编码） -->
-      <section class="mb-8">
-        <h3 class="mb-2 text-[12px] font-semibold text-[var(--text-muted)]">外观</h3>
+      <section class="panel">
+        <h3 class="mb-4 text-[15px] font-semibold text-[var(--text-muted)]">外观</h3>
         <div class="grid grid-cols-2 gap-3">
           <button
             v-for="theme in themes"
@@ -84,8 +84,8 @@ function toggleModuleHidden(key: MenuModuleKey): void {
           >
             <!-- 迷你界面缩影：侧栏 + 顶栏 + 两行内容 -->
             <div class="flex h-[92px] gap-1.5 p-2">
-              <div class="pv-fill flex w-[26%] flex-col gap-1 rounded-[5px] p-1.5">
-                <span class="pv-ink h-[5px] w-3/4 rounded-[2px]" />
+              <div class="bg-[#142c38] flex w-[26%] flex-col gap-1 rounded-[5px] p-1.5">
+                <span class="bg-[#57dfbf] h-[5px] w-3/4 rounded-[2px]" />
                 <span class="pv-ink-2 h-[5px] w-1/2 rounded-[2px]" />
                 <span class="pv-ink-2 mt-auto h-[5px] w-2/3 rounded-[2px]" />
               </div>
@@ -119,9 +119,9 @@ function toggleModuleHidden(key: MenuModuleKey): void {
       </section>
 
       <!-- 强调色：作用于主按钮、选中态、对勾、链接与日历今天标记 -->
-      <section class="mb-8">
-        <h3 class="mb-2 text-[12px] font-semibold text-[var(--text-muted)]">强调色</h3>
-        <div class="grid grid-cols-6 gap-2">
+      <section class="panel">
+        <h3 class="mb-4 text-[15px] font-semibold text-[var(--text-muted)]">强调色</h3>
+        <div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
           <button
             v-for="s in skins"
             :key="s.key"
@@ -148,9 +148,11 @@ function toggleModuleHidden(key: MenuModuleKey): void {
         </div>
       </section>
 
+      </div>
+      <div class="grid gap-5">
       <!-- 侧栏菜单：排序 + 显隐（设置不可隐藏，它是找回隐藏模块的入口） -->
-      <section class="mb-8">
-        <h3 class="mb-2 text-[12px] font-bold text-[var(--text-muted)]">侧栏菜单</h3>
+      <section class="panel">
+        <h3 class="mb-4 text-[15px] font-bold text-[var(--text-muted)]">侧栏菜单</h3>
         <div class="rounded-[12px] border border-[var(--border)] bg-[var(--bg-subtle)]">
           <div
             v-for="(mod, index) in menuRows"
@@ -205,8 +207,8 @@ function toggleModuleHidden(key: MenuModuleKey): void {
       </section>
 
       <!-- 账户 -->
-      <section>
-        <h3 class="mb-2 text-[12px] font-bold text-[var(--text-muted)]">账户</h3>
+      <section class="panel">
+        <h3 class="mb-4 text-[15px] font-bold text-[var(--text-muted)]">账户</h3>
         <div class="rounded-[12px] border border-[var(--border)] bg-[var(--bg-subtle)]">
           <div class="flex items-center gap-3 px-4 py-3">
             <div class="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--bg-surface)] text-[13px] font-semibold text-[var(--text-strong)]">
@@ -222,6 +224,8 @@ function toggleModuleHidden(key: MenuModuleKey): void {
           </div>
         </div>
       </section>
+      </div>
+      </div>
     </div>
   </div>
 </template>
@@ -237,7 +241,7 @@ function toggleModuleHidden(key: MenuModuleKey): void {
   border-color: var(--border);
 }
 .theme-preview.pv-dark {
-  background: #1b1917;
+  background: #172631;
   border-color: rgba(244, 241, 236, 0.09);
 }
 .theme-preview.pv-light:hover {
@@ -248,23 +252,23 @@ function toggleModuleHidden(key: MenuModuleKey): void {
 }
 
 .pv-light .pv-fill {
-  background: #f4f2ee;
+  background: #f0f4f6;
 }
 .pv-dark .pv-fill {
-  background: #252220;
+  background: #203541;
 }
 .pv-light .pv-ink {
-  background: #46433e;
+  background: #344958;
 }
 .pv-dark .pv-ink {
-  background: #f1efeb;
+  background: #eff7fa;
 }
 .pv-light .pv-ink-2 {
-  background: #46433e;
+  background: #344958;
   opacity: 0.55;
 }
 .pv-dark .pv-ink-2 {
-  background: #9b958b;
+  background: #a0b6c3;
 }
 
 .pv-label {
@@ -277,16 +281,16 @@ function toggleModuleHidden(key: MenuModuleKey): void {
   border-color: rgba(244, 241, 236, 0.09);
 }
 .pv-light .pv-name {
-  color: #46433e;
+  color: #344958;
 }
 .pv-dark .pv-name {
-  color: #f1efeb;
+  color: #eff7fa;
 }
 .pv-light .pv-hint {
-  color: #46433e;
+  color: #344958;
   opacity: 0.6;
 }
 .pv-dark .pv-hint {
-  color: #9b958b;
+  color: #a0b6c3;
 }
 </style>

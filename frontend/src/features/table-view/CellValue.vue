@@ -39,7 +39,7 @@ const repeatTip = computed(() => {
 </script>
 
 <template>
-  <span class="flex min-w-0 items-center gap-1">
+  <span class="flex min-w-0 max-w-full items-center gap-1 overflow-hidden">
     <template v-if="field.type === 'select' || field.type === 'multi_select'">
       <template v-for="id in optionIds" :key="id">
         <Tag
@@ -54,7 +54,7 @@ const repeatTip = computed(() => {
       class="truncate tnum"
       :class="field.type === 'date' ? 'text-[12.5px]' : ''"
     >{{ formatted }}</span>
-    <span v-else class="truncate">{{ value as string }}</span>
+    <span v-else :title="String(value ?? '')" class="truncate">{{ value as string }}</span>
     <Repeat
       v-if="isTitle && repeatRule"
       :size="13"

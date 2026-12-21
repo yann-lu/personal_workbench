@@ -34,7 +34,7 @@ const updated = computed(() => {
 
 <template>
   <article
-    class="group flex cursor-pointer flex-col rounded-[12px] border bg-[var(--bg-surface)] p-4 transition-all duration-[var(--dur-micro)] ease-[var(--ease-micro)] hover:shadow-[var(--shadow-soft)]"
+    tabindex="0" @keydown.enter.self="selectable ? emit('toggleSelect') : emit('open')" class="group flex min-w-0 shadow-[var(--shadow-soft)] cursor-pointer flex-col rounded-[12px] border bg-[var(--bg-surface)] p-4 transition-all duration-[var(--dur-micro)] ease-[var(--ease-micro)] hover:-translate-y-0.5 hover:shadow-md"
     :class="
       selected
         ? 'border-[var(--accent)] bg-[var(--accent-soft)]'

@@ -62,11 +62,14 @@ const model = computed(() =>
 )
 const rowHeight = computed(() => rowHeights[props.config.density])
 
-const vItems = computed(() =>
-  model.value.flat.map((entry: FlatEntry) => ({
+const vItems = computed(() => {
+  // 分组标题占滚动高度，但不占任务序号。
+  let rowNumber = 0
+  return model.value.flat.map((entry: FlatEntry) => ({
     height: entry.type === 'header' ? GROUP_HEADER : rowHeight.value,
-  })),
-)
+    rowNumber: entry.type === 'row' ? ++rowNumber : null,
+  }))
+})
 
 const scrollRef = ref<HTMLElement | null>(null)
 const { startIndex, endIndex, totalHeight, offsetY, indexAt, scrollTop } = useVariableVirtual(
@@ -103,6 +106,9 @@ function colWidth(field: Field): number {
   if (field.type === 'longtext') return 220
   return 168
 }
+
+// 让表头、分组与虚拟行共享完整列宽，横向滚动时边线和行高亮不会中断。
+const gridWidth = computed(() => columns.value.reduce((sum, field) => sum + colWidth(field), 40 + 36))
 
 function isTitleId(id: string): boolean {
   return id === TITLE_ID.value
@@ -459,7 +465,7 @@ async function clearFilters() {
       :style="{ marginLeft: `${indentPx(entry.depth)}px` }"
       @click="openTask(entry.task)"
     >
-      <p class="text-[14px] font-medium text-[var(--text-strong)] mb-2">
+      <p class="text-[14px] font-medium text-[var(--text-strong)] mb-2 [overflow-wrap:anywhere]">
         {{ entry.task.title }}
       </p>
       <div class="flex flex-wrap gap-1.5">
@@ -485,7 +491,7 @@ async function clearFilters() {
       tabindex="0"
     >
       <!-- header row -->
-      <div class="sticky top-0 z-40">
+      <div class="sticky top-0 z-40 min-w-full" :style="{ width: gridWidth + 'px' }">
         <div
           class="flex items-center border-b border-[var(--border)] bg-[var(--bg-subtle)]"
         >
@@ -493,10 +499,10 @@ async function clearFilters() {
           <div
             v-for="field in columns"
             :key="field.id"
-            class="group relative flex h-9 shrink-0 items-center px-2.5"
+            class="group relative flex h-9 shrink-0 items-center border-r border-line px-3" :title="fieldLabel(field)"
             :style="{ width: `${colWidth(field)}px` }"
           >
-            <span class="truncate text-[12px] font-medium text-[var(--text-muted)] flex-1">
+            <span class="truncate text-[13px] font-semibold text-body flex-1">
               {{ fieldLabel(field) }}
             </span>
             <Dropdown
@@ -529,14 +535,14 @@ async function clearFilters() {
       </div>
 
       <!-- virtual body -->
-      <div v-if="model.flat.length > 0" :style="{ height: `${totalHeight}px`, position: 'relative' }">
+      <div v-if="model.flat.length > 0" class="min-w-full" :style="{ width: gridWidth + 'px', height: `${totalHeight}px`, position: 'relative' }">
         <div :style="{ transform: `translateY(${offsetY}px)` }">
           <template v-for="(entry, i) in visibleEntries" :key="i">
             <!-- group header -->
             <div
               v-if="entry.type === 'header'"
               :style="{ height: `${GROUP_HEADER}px` }"
-              class="flex z-30 items-center gap-1.5 border-b border-[var(--border)] bg-[var(--bg-subtle)] px-2"
+              class="flex z-30 items-center gap-2 border-b border-line bg-app px-3"
             >
               <button
                 class="rounded-[8px] p-0.5 text-[var(--text-muted)] hover:text-[var(--text)]"
@@ -567,6 +573,7 @@ async function clearFilters() {
               @dblclick="startEdit(entry.task, TITLE_ID)"
             >
               <div class="relative flex w-10 shrink-0 items-center justify-center">
+                <span class="text-xs text-faint tnum group-hover:invisible">{{ vItems[startIndex + i]?.rowNumber }}</span>
                 <GripVertical
                   :size="13"
                   class="absolute text-[var(--text-faint)] opacity-0 transition-opacity group-hover:opacity-100 cursor-grab active:cursor-grabbing"
@@ -577,7 +584,7 @@ async function clearFilters() {
               <div
                 v-for="field in columns"
                 :key="field.id"
-                class="relative h-full shrink-0 px-2.5 flex items-center text-[13px]"
+                class="relative h-full shrink-0 border-r border-line/60 px-3 flex items-center text-[13px]"
                 :style="{ width: `${colWidth(field)}px` }"
                 @dblclick.stop="startEdit(entry.task, field.id)"
               >
@@ -596,7 +603,7 @@ async function clearFilters() {
                   />
                   <div
                     v-else
-                    class="flex w-full items-center gap-1 text-left text-[13px] text-[var(--text-strong)]"
+                    class="flex min-w-0 w-full items-center gap-1 overflow-hidden text-left text-sm font-medium text-strong hover:text-accent" :title="entry.task.title" tabindex="0" @keydown.enter.self="openTask(entry.task)"
                     :class="selected.has(entry.task.id) ? 'cursor-pointer font-medium' : 'cursor-pointer'"
                     @click.stop="openTask(entry.task)"
                   >

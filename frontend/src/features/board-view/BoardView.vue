@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMediaQuery } from '@vueuse/core'
 import { Plus } from 'lucide-vue-next'
@@ -123,7 +123,7 @@ const drag = ref<DragState | null>(null)
 
 function onPointerDown(task: Task, columnKey: string | null, e: PointerEvent) {
   if (e.button !== 0) return
-  const state: DragState = {
+  const state = reactive<DragState>({
     taskId: task.id,
     fromColumn: columnKey,
     picked: false,
@@ -134,7 +134,7 @@ function onPointerDown(task: Task, columnKey: string | null, e: PointerEvent) {
     pressTimer: window.setTimeout(() => {
       state.picked = true
     }, 120),
-  }
+  })
   drag.value = state
 
   function move(ev: PointerEvent) {
@@ -156,15 +156,17 @@ function onPointerDown(task: Task, columnKey: string | null, e: PointerEvent) {
       }
     }
   }
-  async function up() {
+  async function up(event: PointerEvent) {
     window.clearTimeout(state.pressTimer)
     window.removeEventListener('pointermove', move)
     window.removeEventListener('pointerup', up)
-    if (state.picked) await finishDrag(state)
+    window.removeEventListener('pointercancel', up)
+    if (state.picked && event.type === 'pointerup') await finishDrag(state)
     drag.value = null
   }
   window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', up)
+  window.addEventListener('pointercancel', up)
 }
 
 async function finishDrag(state: DragState) {
@@ -252,37 +254,37 @@ const isDragCard = (id: string): boolean => drag.value?.taskId === id && drag.va
         v-for="column in columns"
         :key="column.key ?? '__null__'"
         :data-column-key="column.key ?? '__null__'"
-        class="flex w-[272px] shrink-0 flex-col overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)]"
+        class="flex w-[clamp(238px,20vw,300px)] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-[var(--bg-inline)]"
         :class="[
           isMobile ? 'snap-start' : '',
           drag?.picked && drag.targetColumn === column.key ? 'ring-2 ring-[var(--accent)]' : '',
         ]"
       >
-        <div class="flex h-9 shrink-0 items-center gap-2 border-b border-[var(--border)] px-3">
+        <div class="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border)] px-3">
           <span
             v-if="column.option"
-            class="h-1.5 w-1.5 rounded-full"
+            class="size-2 rounded-full"
             :style="{ background: `var(--tag-${column.option.color}-dot)` }"
           />
           <span class="flex-1 truncate text-[13px] font-semibold text-[var(--text-strong)]">{{ column.name }}</span>
           <span class="text-[12px] text-[var(--text-muted)] tnum">{{ column.tasks.length }}</span>
         </div>
 
-        <div class="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-1.5 py-1.5">
+        <div class="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-2.5">
           <article
             v-for="task in column.tasks"
             :key="task.id"
             :data-task-id="task.id"
-            class="group relative cursor-grab select-none rounded-[8px] bg-[var(--bg-subtle)] p-2 transition-colors hover:bg-[var(--bg-selected)]"
+            class="group relative cursor-grab select-none rounded-lg border border-line bg-surface p-3.5 shadow-[var(--shadow-soft)] transition-colors hover:border-accent"
             :class="[
               isDragCard(task.id) ? 'opacity-25' : '',
               drag?.picked && drag.afterTaskId === task.id && drag.targetColumn === column.key ? 'mt-8' : '',
             ]"
             @pointerdown="onPointerDown(task, column.key, $event)"
-            @click="!drag?.picked && openTask(task)"
+            tabindex="0" @keydown.enter="openTask(task)" @click="!drag?.picked && openTask(task)"
           >
-            <p class="mb-1 text-[13px] leading-snug text-[var(--text-strong)]">{{ task.title }}</p>
-            <div v-if="cardFieldList.length" class="flex flex-wrap items-center gap-1.5">
+            <p class="line-clamp-3 text-sm font-semibold text-strong [overflow-wrap:anywhere]" :title="task.title">{{ task.title }}</p>
+            <div v-if="cardFieldList.length" class="mt-2 flex flex-wrap items-center gap-1.5">
               <CellValue
                 v-for="field in cardFieldList"
                 :key="field.id"
@@ -334,7 +336,7 @@ const isDragCard = (id: string): boolean => drag.value?.taskId === id && drag.va
         transition: 'transform 160ms var(--ease-spring)',
       }"
     >
-      <p class="text-[13px] font-medium text-[var(--text-strong)]">{{ taskStore.getTask(drag.taskId)!.title }}</p>
+      <p class="line-clamp-3 text-[13px] font-medium text-strong [overflow-wrap:anywhere]">{{ taskStore.getTask(drag.taskId)!.title }}</p>
     </div>
     <div
       v-if="selectFieldOpen"
