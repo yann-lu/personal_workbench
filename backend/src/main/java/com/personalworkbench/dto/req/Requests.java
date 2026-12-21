@@ -1,5 +1,7 @@
 package com.personalworkbench.dto.req;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
@@ -88,41 +90,6 @@ public final class Requests {
     }
 
     /**
-     * 番茄钟开始请求
-     *
-     * @param taskId         可选关联任务 ID，为空表示不关联任务
-     * @param mode           计时模式：1=正计时 2=倒计时
-     * @param plannedSeconds 倒计时目标时长（秒）；正计时可空，倒计时必填且大于 0 且不超过 24 小时（校验在 Service）
-     */
-    public record PomodoroStartRequest(
-            Long taskId,
-            @NotNull Integer mode,
-            Long plannedSeconds) {
-    }
-
-    /**
-     * 番茄钟结束请求
-     *
-     * @param status 结束方式：2=完成 3=中断
-     */
-    public record PomodoroFinishRequest(
-            @NotNull Integer status) {
-    }
-
-    /**
-     * 手动补录番茄钟请求（不经计时器，直接落一条已完成会话）
-     *
-     * @param taskId          关联任务 ID，可空=未关联
-     * @param startedAt       开始时间，yyyy-MM-dd HH:mm 或 ISO（yyyy-MM-ddTHH:mm），不能晚于当前时间
-     * @param durationMinutes 专注时长（分钟），1-1440
-     */
-    public record PomodoroManualCreateRequest(
-            Long taskId,
-            @NotBlank String startedAt,
-            @NotNull Integer durationMinutes) {
-    }
-
-    /**
      * 收件箱新建捕获物请求
      *
      * @param title 捕获物标题，不能为空
@@ -158,159 +125,49 @@ public final class Requests {
     }
 
     /**
-     * 复盘日记/周报保存（upsert）请求
+     * 能力库条目新建/更新请求（新建与全量更新共用）
      *
-     * @param kind      条目类型：daily=日记 weekly=周报
-     * @param entryDate 条目日期 yyyy-MM-dd：日记=当天，周报=所在周的周一；同 kind+日期覆盖保存
-     * @param title     标题，可空
-     * @param content   Markdown 正文，不能为空
+     * @param type           类型：mcp / skill / function
+     * @param name           名称，trim 后不能为空
+     * @param summary        一句话用途
+     * @param description    Markdown 使用笔记
+     * @param sourceUrl      来源链接
+     * @param installCommand 安装命令/配置片段（仅展示，不执行）
+     * @param content        可安装产物
+     * @param meta           类型专属字段
+     * @param tags           标签列表
+     * @param status         inbox / trying / using / archived，缺省 inbox
+     * @param favorite       是否收藏
+     * @param sourcePath     本地导入来源路径
      */
-    public record JournalUpsertRequest(
-            @NotBlank String kind,
-            @NotBlank String entryDate,
-            String title,
-            @NotBlank String content,
-            Integer impact,
-            Integer energy) {
-    }
-
-    /**
-     * 创建习惯请求
-     *
-     * @param name  习惯名称，trim 后不能为空
-     * @param color 颜色标识：gray/red/orange/amber/green/teal/blue/purple，缺省 gray
-     */
-    public record HabitCreateRequest(
+    public record CapabilityUpsertRequest(
+            @NotBlank String type,
             @NotBlank String name,
-            String color) {
+            String summary,
+            String description,
+            String sourceUrl,
+            String installCommand,
+            String content,
+            JsonNode meta,
+            List<String> tags,
+            String status,
+            Boolean favorite,
+            String sourcePath) {
     }
 
-    /**
-     * 习惯打卡/取消请求
-     *
-     * @param date 打卡日期 yyyy-MM-dd（当天或回溯日期）
-     */
-    public record HabitToggleRequest(
-            @NotBlank String date) {
+    /** 能力库批量导入请求 */
+    public record CapabilityImportRequest(
+            @Valid @NotNull List<CapabilityUpsertRequest> items) {
     }
 
-    /**
-     * 习惯打卡请求（upsert 幂等）
-     *
-     * @param date      打卡日期 yyyy-MM-dd（当天或回溯日期）
-     * @param status    done=完成，skip=跳过（生病等，不断连击）
-     * @param intensity 完成强度 1-5，可空
-     */
-    public record HabitCheckinRequest(
-            @NotBlank String date,
-            @NotBlank String status,
-            Integer intensity) {
+    /** 记录一次本地安装（安装动作由桌面壳完成，这里只落最后安装目标） */
+    public record CapabilityInstalledRequest(
+            @NotBlank String target) {
     }
 
-    /**
-     * 创建刷题记录请求
-     *
-     * @param title        题目标题，trim 后不能为空
-     * @param platform     题目平台（力扣/牛客等自由文本），可空
-     * @param url          题目链接，可空
-     * @param difficulty   难度：easy/medium/hard，可空
-     * @param tags         标签（逗号分隔），可空
-     * @param note         一句话复盘笔记，可空
-     * @param solvedAt     刷题日期 yyyy-MM-dd，缺省今天
-     * @param nextReviewAt 下次重刷日期 yyyy-MM-dd，可空=不进重刷队列
-     */
-    public record ProblemCreateRequest(
-            @NotBlank String title,
-            String platform,
-            String url,
-            String difficulty,
-            String tags,
-            String note,
-            String solvedAt,
-            String nextReviewAt) {
+    /** 能力库批量删除请求 */
+    public record CapabilityBatchDeleteRequest(
+            @NotNull List<Long> ids) {
     }
 
-    /**
-     * 更新刷题记录请求（全量更新语义：前端表单永远传全字段，可空字段透传清空；solvedAt 必填）
-     *
-     * @param title        题目标题，trim 后不能为空
-     * @param platform     题目平台（力扣/牛客等自由文本），可空
-     * @param url          题目链接，可空
-     * @param difficulty   难度：easy/medium/hard，可空
-     * @param tags         标签（逗号分隔），可空
-     * @param note         一句话复盘笔记，可空
-     * @param solvedAt     刷题日期 yyyy-MM-dd，必填（全量更新语义，不做缺省）
-     * @param nextReviewAt 下次重刷日期 yyyy-MM-dd，可空=不进重刷队列
-     */
-    public record ProblemUpdateRequest(
-            @NotBlank String title,
-            String platform,
-            String url,
-            String difficulty,
-            String tags,
-            String note,
-            String solvedAt,
-            String nextReviewAt) {
-    }
-
-    /**
-     * 创建求职投递记录请求
-     *
-     * @param company   公司名称，trim 后不能为空
-     * @param position  岗位名称，可空
-     * @param stage     当前阶段：applied=投递中 written=笔试 first=一面 second=二面 third=三面 hr=HR面 offer=Offer closed=已结束，缺省 applied
-     * @param appliedAt 投递日期 yyyy-MM-dd，缺省今天
-     * @param note      备注（最近进展/面经要点），可空
-     */
-    public record JobCreateRequest(
-            @NotBlank String company,
-            String position,
-            String stage,
-            String appliedAt,
-            String note) {
-    }
-
-    /**
-     * 更新求职投递记录请求（全量更新语义：前端永远传全字段，可空字段透传清空；拖拽换阶段同样传全量卡片数据）
-     *
-     * @param company   公司名称，trim 后不能为空
-     * @param position  岗位名称，可空
-     * @param stage     当前阶段：applied=投递中 written=笔试 first=一面 second=二面 third=三面 hr=HR面 offer=Offer closed=已结束，缺省 applied
-     * @param appliedAt 投递日期 yyyy-MM-dd，可空=清空投递日期
-     * @param note      备注（最近进展/面经要点），可空=清空备注
-     */
-    public record JobUpdateRequest(
-            @NotBlank String company,
-            String position,
-            String stage,
-            String appliedAt,
-            String note) {
-    }
-
-    /**
-     * 创建转盘请求
-     *
-     * @param name 转盘名称，trim 后不能为空
-     */
-    public record WheelCreateRequest(
-            @NotBlank String name) {
-    }
-
-    /**
-     * 重命名转盘请求
-     *
-     * @param name 转盘名称，trim 后不能为空
-     */
-    public record WheelRenameRequest(
-            @NotBlank String name) {
-    }
-
-    /**
-     * 替换转盘参与任务请求（全量替换语义：以 taskIds 顺序为准，空列表=清空转盘）
-     *
-     * @param taskIds 参与任务 ID 列表（去重保序），最多 24 个
-     */
-    public record WheelItemsRequest(
-            List<Long> taskIds) {
-    }
 }

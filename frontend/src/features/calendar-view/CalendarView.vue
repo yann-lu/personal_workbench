@@ -24,7 +24,6 @@ import EmptyState from '@/shared/ui/EmptyState.vue'
 
 const props = defineProps<{
   projectId: string
-  /** 不含 __focus 虚拟字段 */
   fields: Field[]
   tasks: Task[]
   view: View

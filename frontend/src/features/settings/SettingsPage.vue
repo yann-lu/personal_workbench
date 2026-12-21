@@ -1,17 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { Check, ChevronDown, ChevronUp, Eye, EyeOff, Monitor, Moon, Sun } from 'lucide-vue-next'
 import { useThemeStore, type SkinKey } from '@/stores/theme'
 import { useUiStore } from '@/stores/ui'
 import { useSessionStore } from '@/stores/session'
-import { usePomodoroStore } from '@/stores/pomodoro'
 import { MODULE_DEFS, sortModules, UNHIDABLE_KEYS, type MenuModuleKey } from '@/shared/lib/menu'
-import Input from '@/shared/ui/Input.vue'
 
 const themeStore = useThemeStore()
 const uiStore = useUiStore()
 const sessionStore = useSessionStore()
-const pomodoroStore = usePomodoroStore()
 
 const themes = [
   { key: 'light' as const, label: '浅色', icon: Sun },
@@ -33,36 +30,6 @@ function swatchColor(s: (typeof skins)[number]): string {
 }
 function swatchCheck(s: (typeof skins)[number]): string {
   return themeStore.mode === 'dark' ? s.checkDark : s.checkLight
-}
-
-// ── 专注设置：输入用字符串暂存，失焦时 clamp 到合法范围再写入 store ──
-const focusInput = ref(String(pomodoroStore.settings.focusMinutes))
-const breakInput = ref(String(pomodoroStore.settings.breakMinutes))
-
-function commitFocus(): void {
-  const parsed = Number(focusInput.value)
-  const value = Number.isFinite(parsed)
-    ? Math.min(180, Math.max(0, Math.round(parsed)))
-    : pomodoroStore.settings.focusMinutes
-  focusInput.value = String(value)
-  if (value !== pomodoroStore.settings.focusMinutes) {
-    pomodoroStore.updateSettings({ focusMinutes: value })
-  }
-}
-
-function commitBreak(): void {
-  const parsed = Number(breakInput.value)
-  const value = Number.isFinite(parsed)
-    ? Math.min(60, Math.max(1, Math.round(parsed)))
-    : pomodoroStore.settings.breakMinutes
-  breakInput.value = String(value)
-  if (value !== pomodoroStore.settings.breakMinutes) {
-    pomodoroStore.updateSettings({ breakMinutes: value })
-  }
-}
-
-function toggleAutoStartBreak(): void {
-  pomodoroStore.updateSettings({ autoStartBreak: !pomodoroStore.settings.autoStartBreak })
 }
 
 // ── 侧栏菜单：排序（上下移）+ 显隐；与 Sidebar 共用 shared/lib/menu 的模块定义 ──
@@ -233,75 +200,6 @@ function toggleModuleHidden(key: MenuModuleKey): void {
             >
               恢复默认
             </button>
-          </p>
-        </div>
-      </section>
-
-      <!-- 专注：设置行用发丝线分隔，单层面板不套卡 -->
-      <section class="mb-8">
-        <h3 class="mb-2 text-[12px] font-bold text-[var(--text-muted)]">专注</h3>
-        <div class="rounded-[12px] border border-[var(--border)] bg-[var(--bg-subtle)]">
-          <div class="flex items-center justify-between gap-4 border-b border-[var(--border)] px-4 py-3">
-            <div>
-              <p class="text-[13px] text-[var(--text)]">专注时长（分钟）</p>
-              <p class="mt-0.5 text-[12px] text-[var(--text-muted)]">0-180</p>
-            </div>
-            <div class="w-[88px]">
-              <Input
-                v-model="focusInput"
-                type="number"
-                :min="0"
-                :max="180"
-                mono
-                @blur="commitFocus"
-              />
-            </div>
-          </div>
-
-          <div class="flex items-center justify-between gap-4 border-b border-[var(--border)] px-4 py-3">
-            <div>
-              <p class="text-[13px] text-[var(--text)]">休息时长（分钟）</p>
-              <p class="mt-0.5 text-[12px] text-[var(--text-muted)]">1-60</p>
-            </div>
-            <div class="w-[88px]">
-              <Input
-                v-model="breakInput"
-                type="number"
-                :min="1"
-                :max="60"
-                mono
-                @blur="commitBreak"
-              />
-            </div>
-          </div>
-
-          <div class="flex items-center justify-between gap-4 px-4 py-3">
-            <div>
-              <p class="text-[13px] text-[var(--text)]">专注结束自动休息</p>
-              <p class="mt-0.5 text-[12px] text-[var(--text-muted)]">完成一个专注后自动进入休息倒计时</p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              :aria-checked="pomodoroStore.settings.autoStartBreak"
-              class="relative h-[22px] w-[40px] shrink-0 rounded-full border transition-colors duration-[var(--dur-micro)] ease-[var(--ease-micro)]"
-              :class="
-                pomodoroStore.settings.autoStartBreak
-                  ? 'border-[var(--accent)] bg-[var(--accent)]'
-                  : 'border-[var(--control-border)] bg-[var(--bg-surface)]'
-              "
-              @click="toggleAutoStartBreak"
-            >
-              <span
-                class="absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full shadow-[var(--shadow-soft)] transition-all duration-[var(--dur-micro)] ease-[var(--ease-micro)]"
-                :class="pomodoroStore.settings.autoStartBreak ? 'bg-[var(--accent-contrast)]' : 'bg-[var(--bg-surface)]'"
-                :style="{ left: pomodoroStore.settings.autoStartBreak ? 'calc(100% - 18px)' : '2px' }"
-              />
-            </button>
-          </div>
-
-          <p class="border-t border-[var(--border)] px-4 py-3 text-[12px] text-[var(--text-faint)]">
-            专注时长为 0 时仅支持正计时；修改在下次开始专注时生效。
           </p>
         </div>
       </section>

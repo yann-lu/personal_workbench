@@ -1,0 +1,26 @@
+{
+  "name": "@personalworkbench/mcp",
+  "version": "1.0.0",
+  "description": "Personal Workbench MCP stdio 服务",
+  "type": "module",
+  "bin": {
+    "workbench-mcp": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "@personalworkbench/client": "file:../workbench-client",
+    "zod": "^3.24.2"
+  },
+  "files": [
+    "dist"
+  ],
+  "devDependencies": {
+    "@types/node": "^22.15.3",
+    "typescript": "^5.8.3"
+  },
+  "license": "UNLICENSED"
+}

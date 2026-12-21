@@ -1,8 +1,9 @@
 # 个人工作台（Personal Workbench）
 
-本地部署的个人工作台，用「多维表格」管理项目任务，并为每个任务提供可写 Markdown、可贴图片的独立详情页。对标飞书多维表格 / Airtable 的核心体验，只服务单人。
+单人使用的个人工作台，用「多维表格」管理项目任务，并为每个任务提供可写 Markdown、可贴图片的独立详情页。服务可部署在本机或云端，Mac 授权目录的资料只保存在本机。
 
-详细设计见 [`docs/01-设计文档.md`](docs/01-设计文档.md)。
+现有设计见 [`docs/01-设计文档.md`](docs/01-设计文档.md)；项目现状与约定见 [`PROJECT.md`](PROJECT.md)。
+需求、排障、本地 Markdown 索引与云端/本地数据边界见 [`docs/02-工作台能力扩展方案.md`](docs/02-工作台能力扩展方案.md)（一期阶段 0–4 已增量实现；验收状态见文档）。
 
 ## 功能
 
@@ -12,8 +13,11 @@
 - 看板视图：按单选字段分列，卡片拖拽改状态
 - 多视图：每视图独立保存分组/筛选/排序/字段配置
 - 任务详情：独立 URL，Markdown 编辑器（斜杠菜单、源码/预览切换、图片粘贴/拖拽上传、代码高亮），800ms 防抖自动保存，沉浸写作模式
-- 任务转盘：可保存多组参与任务（复用/改名/删除），一键随机抽取并自动留痕（结果 + 参与快照），转盘动画指向抽中的任务
-- 番茄钟：服务端计时口径的正/倒计时与暂停，支持手动补录历史专注（同口径进统计与任务明细）
+- 能力库：统一记录 MCP / Skill / Function Calling，支持类型/标签/状态/收藏、批量删除、Markdown 笔记、本地目录导入与配置复制；Mac 桌面版可扫描本地目录、从 Magpie 同步并一键安装
+- 需求与问题：需求复用现有 `task` 与项目状态；`/requirements` 默认服务端分页列表（`GET /api/requirements?page=&size=`，每页 20），点击进详情，「新增需求」/详情「编辑」显式进入表单；`/issues` 同款分页交互；`?new=1` 深链可直达新增；不带分页参数时接口仍返回数组（首页兼容）
+- AI 写入：MCP/CLI + `packages/workbench-client` 调用 `/api/ai/issues` 与 `/api/ai/requirements`（`record_*` 幂等键或规范化需求链接）；`wb_` 令牌可选 `scopes`（`issues`/`requirements`，省略=全量）；见 [`docs/03-ai-assistant-mcp-cli.md`](docs/03-ai-assistant-mcp-cli.md)
+- 资源与搜索：管理云端 HTTPS 资源和 Mac 本机文件/目录入口；统一搜索分源显示项目、任务、问题、资源与授权 Markdown
+- 本地资料：Mac 桌面端显式授权工作/学习目录，只读增量索引 `.md`，可排除路径、撤销授权、打开原文件；普通浏览器显示本地不可用状态
 - 深色/浅色主题、侧栏菜单自定义（排序/隐藏，仅本设备）、⌘K 命令面板、快捷键、骨架屏、空状态、404、响应式
 
 ## 环境要求
@@ -44,7 +48,7 @@ npm install
 npm run dev
 ```
 
-访问 http://localhost:5173
+访问 http://localhost:5173 或 http://127.0.0.1:5173（开发服务请用 `--host 127.0.0.1` 时后端须放行 `127.0.0.1` 来源，默认 CORS 模式已含 `http://127.0.0.1:*`）
 
 > 说明：本机全局 Maven 配置中的镜像已失效，仓库内置 `backend/maven-settings.xml`（阿里云镜像），执行 mvn 时需加 `-s maven-settings.xml`。
 
@@ -59,6 +63,23 @@ java -jar target/personal-workbench-backend-1.0.0.jar
 ```
 
 访问 http://localhost:8080 ，刷新任意前端路由不会 404。
+
+### 方式三：Mac 桌面版（可选）
+
+```bash
+cd desktop
+npm install
+npm start        # 直接运行
+npm run dist     # 生成 .dmg
+```
+
+桌面版仅在本机配置固定的 HTTPS 来源后加载云端工作台。Markdown 目录默认零授权；能力库旧扫描和安装也需单独显式启用。配置与安全边界见 [`desktop/README.md`](desktop/README.md)。
+
+## 一期数据边界与验证
+
+- 工作/学习 Markdown 正文、绝对路径、索引和本地资源路径只保存在 Mac 桌面端；云端关联仅使用不透明 UUID。桌面统一搜索默认仅查本机，勾选“搜索云端”才发送关键词。
+- 问题记录和任务详情属于云端结构化数据。填写时勿放入令牌、客户资料、完整日志或本地路径。
+- 前端类型检查与构建：`cd frontend && npm run build`。后端编译及测试：`cd backend && JAVA_HOME=/Users/luyan/Library/Java/JavaVirtualMachines/corretto-17.0.19/Contents/Home mvn -s maven-settings.xml -DskipTests compile`，`mvn -s maven-settings.xml -Dtest=WorkbenchExtensionServiceTest,IssueAiServiceTest test`。AI 包：`packages/workbench-{client,mcp,cli}` 内 `npm install && npm run build`。桌面本地索引样本测试：`cd desktop && node --test local-index.test.js`；打包：`npm run pack`。
 
 ## 3. 登录
 

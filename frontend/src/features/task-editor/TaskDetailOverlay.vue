@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { format } from 'date-fns'
 import {
@@ -11,24 +11,18 @@ import {
   RefreshCw,
   Repeat,
   Shrink,
-  Timer,
   Trash2,
 } from 'lucide-vue-next'
 import type { Field, FieldValue } from '@/shared/types'
 import { useTaskStore } from '@/entities/task/store'
 import { useFieldStore } from '@/entities/field/store'
-import { usePomodoroStore } from '@/stores/pomodoro'
 import { useToastStore } from '@/shared/ui/toast-store'
 import { taskApi } from '@/entities/task/api'
-import { pomodoroApi } from '@/entities/pomodoro/api'
-import type { TaskFocus } from '@/entities/pomodoro/types'
 import MarkdownEditor from './MarkdownEditor.vue'
 import FieldChip from './FieldChip.vue'
 import Dialog from '@/shared/ui/Dialog.vue'
 import Button from '@/shared/ui/Button.vue'
 import Dropdown from '@/shared/ui/Dropdown.vue'
-import Tooltip from '@/shared/ui/Tooltip.vue'
-import { useStartFocus } from '@/shared/lib/useStartFocus'
 import { findOption } from '@/shared/lib/values'
 import { fieldLabel } from '@/entities/field/labels'
 
@@ -36,7 +30,6 @@ const route = useRoute()
 const router = useRouter()
 const taskStore = useTaskStore()
 const fieldStore = useFieldStore()
-const pomodoroStore = usePomodoroStore()
 const toastStore = useToastStore()
 
 const projectId = computed(() => String(route.params.projectId))
@@ -259,62 +252,6 @@ async function onRepeatSelect(key: string) {
   }
 }
 
-/* ---------- start focus ---------- */
-const { startFocusFor } = useStartFocus()
-function startFocus() {
-  void startFocusFor(taskId.value)
-}
-
-/* ---------- focus records ---------- */
-const taskFocus = ref<TaskFocus | null>(null)
-
-async function loadTaskFocus() {
-  taskFocus.value = null
-  try {
-    taskFocus.value = await pomodoroApi.fetchTaskFocus(taskId.value)
-  } catch {
-    taskFocus.value = null
-  }
-}
-
-watch(taskId, () => {
-  void loadTaskFocus()
-}, { immediate: true })
-
-const recentSessions = computed(() => {
-  const sessions = taskFocus.value?.sessions ?? []
-  return [...sessions]
-    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
-    .slice(0, 5)
-})
-
-/** 与 WorkbenchHome 的 formatDuration 同风格："X 小时 Y 分钟" */
-function formatDuration(totalSeconds: number): string {
-  const s = Math.max(0, Math.floor(totalSeconds))
-  if (s <= 0) return '0 分钟'
-  if (s < 60) return `${s} 秒`
-  const minutes = Math.floor(s / 60)
-  if (minutes < 60) return `${minutes} 分钟`
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes % 60
-  return rest === 0 ? `${hours} 小时` : `${hours} 小时 ${rest} 分钟`
-}
-
-/** 紧凑时长："2h 35m" / "35m" / "<1m" */
-function compactDuration(totalSeconds: number): string {
-  const totalMinutes = Math.floor(Math.max(0, totalSeconds) / 60)
-  if (totalMinutes < 1) return '<1m'
-  const hours = Math.floor(totalMinutes / 60)
-  const restMinutes = totalMinutes % 60
-  if (hours === 0) return `${restMinutes}m`
-  return restMinutes === 0 ? `${hours}h` : `${hours}h ${restMinutes}m`
-}
-
-function formatSessionStart(startedAt: string): string {
-  const d = new Date(startedAt)
-  return Number.isNaN(d.getTime()) ? startedAt : format(d, 'MM-dd HH:mm')
-}
-
 /* ---------- delete ---------- */
 const deleteOpen = ref(false)
 const deleting = ref(false)
@@ -426,14 +363,6 @@ const statusText = computed(() => {
           重试
         </button>
       </span>
-      <Tooltip :text="pomodoroStore.phase === 'idle' ? '开始专注' : '查看专注'">
-        <button
-          class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
-          @click="startFocus"
-        >
-          <Timer :size="16" />
-        </button>
-      </Tooltip>
       <button
         class="flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--danger)]"
         @click="deleteOpen = true"
@@ -552,29 +481,6 @@ const statusText = computed(() => {
           >
             <Plus :size="15" />
           </button>
-        </div>
-      </div>
-
-      <!-- focus records -->
-      <div v-if="!immersive && taskFocus" class="mb-10">
-        <div class="mb-2 flex items-baseline gap-2 text-[12px]">
-          <span class="text-[var(--text-muted)]">专注记录</span>
-          <template v-if="taskFocus.count > 0">
-            <span class="tnum font-medium text-[var(--text-strong)]">{{ formatDuration(taskFocus.totalSeconds) }}</span>
-            <span class="tnum text-[var(--text-faint)]">· 共 {{ taskFocus.count }} 次</span>
-          </template>
-        </div>
-        <p v-if="taskFocus.count === 0" class="text-[12px] text-[var(--text-faint)]">还没有专注记录</p>
-        <div v-else class="space-y-px">
-          <div
-            v-for="session in recentSessions"
-            :key="session.id"
-            class="flex items-center gap-3 rounded-[8px] px-2 py-1.5 text-[12px] hover:bg-[var(--bg-hover)]"
-          >
-            <span class="tnum text-[var(--text-muted)]">{{ formatSessionStart(session.startedAt) }}</span>
-            <span class="tnum text-[var(--text)]">{{ compactDuration(session.elapsedSeconds) }}</span>
-            <span class="text-[var(--text-faint)]">{{ session.mode === 1 ? '正计时' : session.mode === 3 ? '补录' : '倒计时' }}</span>
-          </div>
         </div>
       </div>
 

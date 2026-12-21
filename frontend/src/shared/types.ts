@@ -26,8 +26,6 @@ export type FieldType =
   | 'date'
   | 'member'
   | 'checkbox'
-  // 仅前端虚拟类型：专注时长只读列（数据来自 /focus-summary 汇总接口，后端无此字段类型，不可创建/编辑）
-  | 'focus'
 
 export interface FieldOption {
   id: ID

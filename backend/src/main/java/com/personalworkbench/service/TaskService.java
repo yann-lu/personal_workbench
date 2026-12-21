@@ -148,7 +148,7 @@ public class TaskService {
             boolean wasDone = doneOptionId != null && doneOptionId.equals(oldOptionIds);
             boolean nowDone = doneOptionId != null && doneOptionId.equals(normalized);
             if (wasDone != nowDone) {
-                // done_at 供复盘模块按天统计完成口径：任何任务进入完成态都写入，离开完成态显式清空；
+                // done_at 供按天统计完成口径：任何任务进入完成态都写入，离开完成态显式清空；
                 // 清空时 updateById 会忽略 null 字段，必须用 UpdateWrapper.set 显式置 NULL
                 LocalDateTime now = LocalDateTime.now(FieldValueCodec.ZONE);
                 taskMapper.update(null, new UpdateWrapper<Task>()

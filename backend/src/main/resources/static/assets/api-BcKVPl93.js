@@ -1,1 +1,0 @@
-import{Y as o}from"./index-cdJFN482.js";function e(t){return{id:String(t.id),projectId:String(t.projectId),projectColor:t.projectColor,title:t.title,statusFieldId:String(t.statusFieldId),dueDate:t.dueDate}}async function d(){const t=await o("/api/today");return{overdue:(t.overdue??[]).map(e),today:(t.today??[]).map(e)}}export{d as f};

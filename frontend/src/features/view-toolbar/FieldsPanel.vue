@@ -52,15 +52,11 @@ function isOptionsField(field: Field): boolean {
   return field.type === 'select' || field.type === 'multi_select'
 }
 
-/** __focus 是前端虚拟列；内置字段与虚拟列都不可删除/改名 */
-function isVirtual(field: Field): boolean {
-  return field.id === '__focus'
-}
 function canExpand(field: Field): boolean {
-  return !isVirtual(field) && (isOptionsField(field) || !field.isBuiltin)
+  return isOptionsField(field) || !field.isBuiltin
 }
 function canDelete(field: Field): boolean {
-  return !field.isBuiltin && !isVirtual(field)
+  return !field.isBuiltin
 }
 
 const expandedId = ref<string | null>(null)

@@ -73,11 +73,11 @@ async function submit() {
             把散落的事，<br />收进一张工作台。
           </h1>
           <p class="mt-4 text-[14px] leading-relaxed text-[var(--text-muted)]">
-            任务、复盘、习惯与专注，都在同一个地方。
+            项目、任务、能力库与收件箱，都在同一个地方。
           </p>
         </div>
 
-        <p class="text-[12.5px] text-[var(--text-faint)]">本地部署，数据只留在这台设备上。</p>
+        <p class="text-[12.5px] text-[var(--text-faint)]">工作台数据与本地资料按授权分开保存。</p>
       </div>
     </div>
 
@@ -129,7 +129,7 @@ async function submit() {
           {{ sessionStore.loggingIn ? '正在验证…' : '进入工作台' }}
         </button>
         <p class="mt-6 text-center text-[12px] text-[var(--text-faint)] lg:hidden">
-          本地部署，数据只留在这台设备上。
+          工作台数据与本地资料按授权分开保存。
         </p>
       </form>
     </div>

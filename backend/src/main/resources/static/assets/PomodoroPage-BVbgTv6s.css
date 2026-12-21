@@ -1,1 +1,0 @@
-.ring-progress[data-v-c3cb15e3]{transition:stroke-dashoffset 1s linear}.ring-breath[data-v-c3cb15e3]{animation:ring-breath-c3cb15e3 3.2s var(--ease-view) infinite}.ring-dim[data-v-c3cb15e3]{opacity:.35;transition:opacity var(--dur-view) var(--ease-view)}@keyframes ring-breath-c3cb15e3{0%,to{opacity:.3}50%{opacity:.85}}

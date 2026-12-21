@@ -24,7 +24,7 @@ const props = withDefaults(
 
 const classes = computed(() => {
   const base =
-    'inline-flex items-center justify-center gap-1.5 font-medium select-none rounded-[8px] transition-all duration-[var(--dur-micro)] ease-[var(--ease-micro)] active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none whitespace-nowrap'
+    'inline-flex shrink-0 items-center justify-center gap-1.5 font-medium select-none rounded-[8px] transition-all duration-[var(--dur-micro)] ease-[var(--ease-micro)] active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none whitespace-nowrap [&>svg]:shrink-0'
   const sizes: Record<Size, string> = {
     sm: 'h-7 px-2.5 text-[12px]',
     md: 'h-8 px-3.5 text-[13px]',
@@ -47,8 +47,8 @@ const classes = computed(() => {
 
 <template>
   <button :type="type" :class="classes" :disabled="disabled || loading">
-    <Loader2 v-if="loading" :size="15" class="animate-spin" />
+    <Loader2 v-if="loading" :size="15" class="shrink-0 animate-spin" />
     <slot v-else name="icon" />
-    <span v-if="$slots.default"><slot /></span>
+    <slot />
   </button>
 </template>

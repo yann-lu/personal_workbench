@@ -22,9 +22,12 @@ public class WebConfig implements WebMvcConfigurer {
     @Value("${workbench.upload-dir}")
     private String uploadDir;
 
-    /** 允许跨域访问的前端来源，逗号分隔；生产可经环境变量覆盖 */
-    @Value("${workbench.cors.allowed-origins:http://localhost:5173}")
-    private List<String> allowedOrigins;
+    /**
+     * 开发期 Vite 与桌面壳本机 HTTPS 反代（localhost / 127.0.0.1 的 http 与 https 均需放行，否则带 Origin 的请求会 403）。
+     * 生产可经环境变量 workbench.cors.allowed-origin-patterns 覆盖。
+     */
+    @Value("${workbench.cors.allowed-origin-patterns:http://localhost:*,http://127.0.0.1:*,https://localhost:*,https://127.0.0.1:*}")
+    private List<String> allowedOriginPatterns;
 
     public WebConfig(JwtAuthInterceptor jwtAuthInterceptor) {
         this.jwtAuthInterceptor = jwtAuthInterceptor;
@@ -33,7 +36,7 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/api/**")
-                .allowedOrigins(allowedOrigins.toArray(new String[0]))
+                .allowedOriginPatterns(allowedOriginPatterns.toArray(new String[0]))
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
                 .allowCredentials(true);

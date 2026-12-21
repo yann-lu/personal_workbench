@@ -9,7 +9,6 @@ import {
   Moon,
   Search,
   Sun,
-  Timer,
 } from 'lucide-vue-next'
 import { useUiStore } from '@/stores/ui'
 import { useProjectStore } from '@/entities/project/store'
@@ -137,14 +136,6 @@ const entries = computed<CmdEntry[]>(() => {
       title: '回到首页',
       subtitle: '跳转最近项目',
       run: () => router.push('/'),
-    },
-    {
-      id: 'a-pomodoro',
-      kind: 'action',
-      title: '打开专注页',
-      subtitle: '专注计时',
-      icon: Timer,
-      run: () => router.push('/pomodoro'),
     },
     {
       id: 'a-theme',

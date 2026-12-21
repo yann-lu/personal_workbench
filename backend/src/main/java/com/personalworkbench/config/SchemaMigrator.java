@@ -44,12 +44,11 @@ public class SchemaMigrator implements CommandLineRunner {
             addColumnIfMissing("task", "repeat_rule", "`repeat_rule` VARCHAR(32)");
             addColumnIfMissing("task", "done_at", "`done_at` DATETIME");
             addColumnIfMissing("task", "parent_id", "`parent_id` BIGINT");
-            addColumnIfMissing("journal_entry", "impact", "`impact` TINYINT");
-            addColumnIfMissing("journal_entry", "energy", "`energy` TINYINT");
-            addColumnIfMissing("habit_checkin", "status", "`status` VARCHAR(8) NOT NULL DEFAULT 'done'");
-            addColumnIfMissing("habit_checkin", "intensity", "`intensity` TINYINT");
             addIndexIfMissing("task", "idx_task_parent",
                     "CREATE INDEX `idx_task_parent` ON `task` (`parent_id`)");
+            migrateIssueAiColumns();
+            migrateRequirementAiColumns();
+            ensureAiTables();
         } catch (Exception e) {
             log.error("SchemaMigrator 执行失败，跳过列迁移（不阻断启动）", e);
         }
@@ -124,6 +123,56 @@ public class SchemaMigrator implements CommandLineRunner {
      * @param index    索引名
      * @param createDdl 创建索引完整 DDL
      */
+    private void migrateIssueAiColumns() {
+        addColumnIfMissing("issue_record", "idempotency_key", "`idempotency_key` VARCHAR(64)");
+        addColumnIfMissing("issue_record", "occurrence_count",
+                "`occurrence_count` INT NOT NULL DEFAULT 1");
+        addColumnIfMissing("issue_record", "last_seen_at", "`last_seen_at` DATETIME");
+        jdbcTemplate.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `uq_issue_idempotency_key` ON `issue_record`"
+                        + " (`idempotency_key`) WHERE `idempotency_key` IS NOT NULL");
+    }
+
+    private void migrateRequirementAiColumns() {
+        addColumnIfMissing("requirement", "external_url_norm", "`external_url_norm` VARCHAR(512)");
+        addColumnIfMissing("requirement", "idempotency_key", "`idempotency_key` VARCHAR(64)");
+        addColumnIfMissing("requirement", "content_fingerprint", "`content_fingerprint` VARCHAR(64)");
+        jdbcTemplate.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `uq_requirement_idempotency_key` ON `requirement`"
+                        + " (`idempotency_key`) WHERE `idempotency_key` IS NOT NULL");
+        jdbcTemplate.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `uq_requirement_external_url_norm` ON `requirement`"
+                        + " (`external_url_norm`) WHERE `external_url_norm` IS NOT NULL");
+        addColumnIfMissing("ai_api_token", "scopes", "`scopes` VARCHAR(128)");
+    }
+
+    private void ensureAiTables() {
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS `ai_api_token` (
+                  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+                  `name` VARCHAR(64) NOT NULL,
+                  `token_prefix` VARCHAR(16) NOT NULL,
+                  `token_hash` VARCHAR(128) NOT NULL,
+                  `scopes` VARCHAR(128),
+                  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  `revoked_at` DATETIME,
+                  `last_used_at` DATETIME
+                )""");
+        jdbcTemplate.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `uq_ai_api_token_hash` ON `ai_api_token` (`token_hash`)");
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS `issue_timeline` (
+                  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+                  `issue_id` INTEGER NOT NULL,
+                  `kind` VARCHAR(32) NOT NULL,
+                  `content` TEXT NOT NULL,
+                  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )""");
+        jdbcTemplate.execute(
+                "CREATE INDEX IF NOT EXISTS `idx_issue_timeline_issue`"
+                        + " ON `issue_timeline` (`issue_id`, `created_at`)");
+    }
+
     private void addIndexIfMissing(String table, String index, String createDdl) {
         Set<String> indexes = new HashSet<>(jdbcTemplate.query(
                 "PRAGMA index_list(`" + table + "`)",

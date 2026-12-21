@@ -1,0 +1,24 @@
+{
+  "name": "@personalworkbench/cli",
+  "version": "1.0.0",
+  "description": "Personal Workbench 命令行（AI 问题写入备用入口）",
+  "type": "module",
+  "bin": {
+    "workbench-cli": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@personalworkbench/client": "file:../workbench-client",
+    "commander": "^13.1.0"
+  },
+  "files": [
+    "dist"
+  ],
+  "devDependencies": {
+    "@types/node": "^22.15.3",
+    "typescript": "^5.8.3"
+  },
+  "license": "UNLICENSED"
+}

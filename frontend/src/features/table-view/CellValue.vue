@@ -9,9 +9,6 @@ import { findOption, isEmptyValue } from '@/shared/lib/values'
 const props = defineProps<{
   field: Field
   value: FieldValue | undefined
-  /** 专注虚拟列（type==='focus'）渲染所需：行任务 id 与项目维度专注汇总 */
-  taskId?: string
-  focusSummary?: Record<string, { seconds: number; count: number }>
   /** 标题列重复图标所需：任务重复规则（仅 title 列调用方传入，BoardView 等可不传） */
   repeatRule?: string | null
 }>()
@@ -26,23 +23,6 @@ const formatted = computed(() => {
     return typeof props.value === 'number' ? props.value.toString() : String(props.value)
   }
   return null
-})
-
-/** 紧凑时长："2h 35m" / "35m" / "<1m" */
-function compactDuration(totalSeconds: number): string {
-  const totalMinutes = Math.floor(Math.max(0, totalSeconds) / 60)
-  if (totalMinutes < 1) return '<1m'
-  const hours = Math.floor(totalMinutes / 60)
-  const restMinutes = totalMinutes % 60
-  if (hours === 0) return `${restMinutes}m`
-  return restMinutes === 0 ? `${hours}h` : `${hours}h ${restMinutes}m`
-}
-
-const focusText = computed(() => {
-  if (props.field.type !== 'focus') return ''
-  const summary = props.taskId ? props.focusSummary?.[props.taskId] : undefined
-  if (!summary || summary.seconds <= 0) return '—'
-  return compactDuration(summary.seconds)
 })
 
 const optionIds = computed(() => (Array.isArray(props.value) ? props.value : props.value ? [String(props.value)] : []))
@@ -60,12 +40,7 @@ const repeatTip = computed(() => {
 
 <template>
   <span class="flex min-w-0 items-center gap-1">
-    <span
-      v-if="field.type === 'focus'"
-      class="truncate tnum"
-      :class="focusText === '—' ? 'text-[var(--text-faint)]' : 'text-[var(--text-muted)]'"
-    >{{ focusText }}</span>
-    <template v-else-if="field.type === 'select' || field.type === 'multi_select'">
+    <template v-if="field.type === 'select' || field.type === 'multi_select'">
       <template v-for="id in optionIds" :key="id">
         <Tag
           v-if="findOption(field, id)"

@@ -50,11 +50,8 @@ function toolBtnClass(active: boolean): string {
 
 const tabs = computed(() => viewStore.views(props.projectId))
 
-/** 筛选/排序/分组面板的数据源：排除专注虚拟列 __focus（只读，不可配置） */
-const filterFields = computed<Field[]>(() => props.fields.filter((f) => f.id !== '__focus'))
-
-/** 字段面板的数据源：不排除 __focus，用户可通过字段面板重新勾选显示"专注"列 */
-const allFieldsForFieldsPanel = computed<Field[]>(() => props.fields)
+/** 筛选/排序/分组面板与字段面板的数据源 */
+const filterFields = computed<Field[]>(() => props.fields)
 
 const tabMenuId = ref<string | null>(null)
 const renameOpen = ref(false)
@@ -286,7 +283,7 @@ const sortCount = computed(() => cfg.value.sorts.length)
       </template>
       <FieldsPanel
         :project-id="projectId"
-        :fields="allFieldsForFieldsPanel"
+        :fields="filterFields"
         :view="view"
         :show-visibility="view.type === 'table'"
         @apply="persist"
@@ -294,6 +291,8 @@ const sortCount = computed(() => cfg.value.sorts.length)
     </Popover>
 
     <div class="flex-1" />
+
+    <button class="rounded-[8px] border border-[var(--border)] px-3 py-1.5 text-[12px]" @click="router.push({ path: '/requirements', query: { projectId, new: '1' } })">按需求模板创建</button>
 
     <button
       class="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[var(--accent)] px-3 text-[13px] font-medium text-[var(--accent-contrast)] transition-all duration-[var(--dur-micro)] ease-[var(--ease-micro)] hover:bg-[var(--accent-hover)] active:scale-[0.97]"

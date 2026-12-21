@@ -17,6 +17,9 @@ backend/data/
 # 备份产物
 backup/
 
+# 本地安装包（含外部配置副本）
+dist/
+
 # IDE
 .idea/
 .vscode/
@@ -24,3 +27,7 @@ backup/
 
 # ZCode 本地会话产物
 .zcode/
+
+# 桌面壳构建产物
+desktop/dist/
+desktop/release/

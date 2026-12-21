@@ -111,26 +111,6 @@ CREATE TABLE IF NOT EXISTS `attachment` (
 );
 CREATE INDEX IF NOT EXISTS `idx_attachment_task` ON `attachment` (`task_id`);
 
--- 番茄钟计时记录（mode：1=正计时 2=倒计时；status：1=进行中 2=完成 3=中断）
-CREATE TABLE IF NOT EXISTS `pomodoro_session` (
-  `id`              INTEGER  PRIMARY KEY AUTOINCREMENT,
-  `user_id`         BIGINT   NOT NULL,
-  `task_id`         BIGINT,
-  `mode`            TINYINT  NOT NULL,
-  `planned_seconds` BIGINT,
-  `started_at`      DATETIME NOT NULL,
-  `paused_at`       DATETIME,
-  `paused_seconds`  BIGINT   NOT NULL DEFAULT 0,
-  `ended_at`        DATETIME,
-  `actual_seconds`  BIGINT,
-  `status`          TINYINT  NOT NULL DEFAULT 1,
-  `created_at`      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at`      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `deleted`         TINYINT  NOT NULL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS `idx_pomodoro_session_user` ON `pomodoro_session` (`user_id`);
-CREATE INDEX IF NOT EXISTS `idx_pomodoro_session_started` ON `pomodoro_session` (`user_id`, `started_at`);
-
 -- 收件箱任务（快速记录，后续可转换为正式项目/任务；converted_* 记录转换目标）
 CREATE TABLE IF NOT EXISTS `inbox_task` (
   `id`                   INTEGER      PRIMARY KEY AUTOINCREMENT,
@@ -141,79 +121,6 @@ CREATE TABLE IF NOT EXISTS `inbox_task` (
   `created_at`           DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`           DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `deleted`              TINYINT      NOT NULL DEFAULT 0
-);
-
--- 复盘日记/周报条目（kind：daily=日记 weekly=周报；entry_date：日记=当天、周报=所在周周一，yyyy-MM-dd；同 kind+日期覆盖保存）
-CREATE TABLE IF NOT EXISTS `journal_entry` (
-  `id`         INTEGER      PRIMARY KEY AUTOINCREMENT,
-  `kind`       VARCHAR(16)  NOT NULL DEFAULT 'daily',
-  `entry_date` VARCHAR(10)  NOT NULL,
-  `title`      VARCHAR(256),
-  `content`    TEXT         NOT NULL,
-  -- 每日评估：产出 impact（1-4）、状态 energy（1-3），可空
-  `impact`     TINYINT,
-  `energy`     TINYINT,
-  `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `deleted`    TINYINT      NOT NULL DEFAULT 0
-);
-CREATE UNIQUE INDEX IF NOT EXISTS `uq_journal_kind_date` ON `journal_entry` (`kind`, `entry_date`);
-
--- 习惯（每日打卡项；color 取值同 TagColor 8 色盘：gray/red/orange/amber/green/teal/blue/purple）
-CREATE TABLE IF NOT EXISTS `habit` (
-  `id`         INTEGER      PRIMARY KEY AUTOINCREMENT,
-  `name`       VARCHAR(128) NOT NULL,
-  `color`      VARCHAR(16)  NOT NULL DEFAULT 'gray',
-  `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `deleted`    TINYINT      NOT NULL DEFAULT 0
-);
-
--- 习惯打卡记录（按日一条，checkin_date 为 yyyy-MM-dd；唯一索引保证同习惯同日唯一，toggle 幂等）
-CREATE TABLE IF NOT EXISTS `habit_checkin` (
-  `id`           INTEGER     PRIMARY KEY AUTOINCREMENT,
-  `habit_id`     BIGINT      NOT NULL,
-  `checkin_date` VARCHAR(10) NOT NULL,
-  `status`       VARCHAR(8)  NOT NULL DEFAULT 'done',
-  `intensity`    TINYINT,
-  `created_at`   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE UNIQUE INDEX IF NOT EXISTS `uq_habit_checkin` ON `habit_checkin` (`habit_id`, `checkin_date`);
-
--- 刷题记录（题库 + 错题重刷队列）
--- platform：平台自由文本（力扣/牛客/其他）；difficulty：easy/medium/hard，可空
--- tags：标签逗号分隔；note：一句话复盘笔记
--- solved_at：刷题日期 yyyy-MM-dd；review_count：已复盘次数
--- next_review_at：下次重刷日期 yyyy-MM-dd，可空=不进重刷队列；复盘一次后按固定间隔序列（1/3/7/14/30 天）顺延
-CREATE TABLE IF NOT EXISTS `problem` (
-  `id`             INTEGER      PRIMARY KEY AUTOINCREMENT,
-  `title`          VARCHAR(256) NOT NULL,
-  `platform`       VARCHAR(32),
-  `url`            VARCHAR(512),
-  `difficulty`     VARCHAR(16),
-  `tags`           VARCHAR(256),
-  `note`           TEXT,
-  `solved_at`      VARCHAR(10)  NOT NULL,
-  `review_count`   INT          NOT NULL DEFAULT 0,
-  `next_review_at` VARCHAR(10),
-  `created_at`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `deleted`        TINYINT      NOT NULL DEFAULT 0
-);
-
--- 求职投递记录（面试进度看板卡片，前端按 stage 分列）
--- stage：applied=投递中 written=笔试 first=一面 second=二面 third=三面 hr=HR面 offer=Offer closed=已结束
--- applied_at：投递日期 yyyy-MM-dd，可空
-CREATE TABLE IF NOT EXISTS `job_application` (
-  `id`         INTEGER      PRIMARY KEY AUTOINCREMENT,
-  `company`    VARCHAR(128) NOT NULL,
-  `position`   VARCHAR(128),
-  `stage`      VARCHAR(16)  NOT NULL DEFAULT 'applied',
-  `applied_at` VARCHAR(10),
-  `note`       TEXT,
-  `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `deleted`    TINYINT      NOT NULL DEFAULT 0
 );
 
 -- 每日计划（定时任务 9:00/19:00 生成：早上挑选任务并钉截止日期，晚上聚焦与统计）
@@ -230,33 +137,107 @@ CREATE TABLE IF NOT EXISTS `daily_plan` (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS `uq_daily_plan_kind_date` ON `daily_plan` (`kind`, `plan_date`);
 
--- 任务转盘（保存的转盘配置：一组参与随机抽取的任务，可复用/修改；每次 spin 的结果单独留痕）
-CREATE TABLE IF NOT EXISTS `wheel` (
-  `id`         INTEGER      PRIMARY KEY AUTOINCREMENT,
-  `name`       VARCHAR(128) NOT NULL,
-  `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `deleted`    TINYINT      NOT NULL DEFAULT 0
+
+-- 能力库（MCP / Skill / Function Calling 的个人收藏与使用笔记）
+-- type：mcp / skill / function；status：inbox=待整理 trying=试用中 using=常用 archived=归档
+-- meta_json：类型专属字段（传输方式、命令、签名等）；tags：逗号分隔
+-- content：可安装产物（MCP 配置 JSON / SKILL.md 正文 / function schema）；source_path：本地导入来源
+CREATE TABLE IF NOT EXISTS `capability` (
+  `id`                  INTEGER      PRIMARY KEY AUTOINCREMENT,
+  `type`                VARCHAR(16)  NOT NULL,
+  `name`                VARCHAR(128) NOT NULL,
+  `summary`             VARCHAR(256),
+  `description`         TEXT,
+  `source_url`          VARCHAR(512),
+  `install_command`     VARCHAR(1024),
+  `content`             TEXT,
+  `meta_json`           TEXT,
+  `tags`                VARCHAR(256),
+  `status`              VARCHAR(16)  NOT NULL DEFAULT 'inbox',
+  `favorite`            TINYINT      NOT NULL DEFAULT 0,
+  `source_path`         VARCHAR(512),
+  `last_install_target` VARCHAR(64),
+  `last_installed_at`   DATETIME,
+  `last_used_at`        DATETIME,
+  `created_at`          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `deleted`             TINYINT      NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS `idx_capability_type_status` ON `capability` (`type`, `status`);
+
+-- 需求模板元数据复用现有 task，正文仍保存在 task_content。
+CREATE TABLE IF NOT EXISTS `requirement` (
+  `task_id` INTEGER PRIMARY KEY,
+  `next_step` VARCHAR(512),
+  `external_url` VARCHAR(512),
+  `external_url_norm` VARCHAR(512),
+  `local_ref` VARCHAR(64),
+  `idempotency_key` VARCHAR(64),
+  `content_fingerprint` VARCHAR(64),
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- 转盘条目（引用 task.id，全量替换式维护；sort 为条目在转盘上的顺序）
-CREATE TABLE IF NOT EXISTS `wheel_item` (
-  `id`         INTEGER  PRIMARY KEY AUTOINCREMENT,
-  `wheel_id`   BIGINT   NOT NULL,
-  `task_id`    BIGINT   NOT NULL,
-  `sort`       INT      NOT NULL DEFAULT 0,
+CREATE TABLE IF NOT EXISTS `issue_record` (
+  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+  `title` VARCHAR(128) NOT NULL,
+  `occurred_at` DATETIME,
+  `system_name` VARCHAR(128),
+  `environment` VARCHAR(64),
+  `symptom` TEXT,
+  `impact` TEXT,
+  `steps` TEXT,
+  `root_cause` TEXT,
+  `resolution` TEXT,
+  `review_action` TEXT,
+  `status` VARCHAR(16) NOT NULL DEFAULT 'investigating',
+  `task_id` INTEGER,
+  `local_ref` VARCHAR(64),
+  `idempotency_key` VARCHAR(64),
+  `occurrence_count` INT NOT NULL DEFAULT 1,
+  `last_seen_at` DATETIME,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `deleted` TINYINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS `idx_issue_record_filter` ON `issue_record` (`status`, `system_name`, `occurred_at`);
+CREATE INDEX IF NOT EXISTS `idx_issue_record_task` ON `issue_record` (`task_id`);
+-- uq_issue_idempotency_key 由 SchemaMigrator 在存量库补列后创建
+
+-- AI 助手专用 API 令牌（仅存哈希；明文仅在创建时返回一次）
+CREATE TABLE IF NOT EXISTS `ai_api_token` (
+  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+  `name` VARCHAR(64) NOT NULL,
+  `token_prefix` VARCHAR(16) NOT NULL,
+  `token_hash` VARCHAR(128) NOT NULL,
+  `scopes` VARCHAR(128),
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `revoked_at` DATETIME,
+  `last_used_at` DATETIME
+);
+CREATE UNIQUE INDEX IF NOT EXISTS `uq_ai_api_token_hash` ON `ai_api_token` (`token_hash`);
+
+-- 问题处理时间线（追加式，不覆盖历史）
+CREATE TABLE IF NOT EXISTS `issue_timeline` (
+  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+  `issue_id` INTEGER NOT NULL,
+  `kind` VARCHAR(32) NOT NULL,
+  `content` TEXT NOT NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS `idx_wheel_item_wheel` ON `wheel_item` (`wheel_id`);
+CREATE INDEX IF NOT EXISTS `idx_issue_timeline_issue` ON `issue_timeline` (`issue_id`, `created_at`);
 
--- 转盘抽取记录（每次 spin 一条；task_title / items_json 为抽取时刻快照，任务改名/删除不影响历史）
-CREATE TABLE IF NOT EXISTS `wheel_spin_record` (
-  `id`         INTEGER      PRIMARY KEY AUTOINCREMENT,
-  `wheel_id`   BIGINT       NOT NULL,
-  `task_id`    BIGINT       NOT NULL,
-  `task_title` VARCHAR(512) NOT NULL,
-  `item_count` INT          NOT NULL,
-  `items_json` TEXT,
-  `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
+-- 云端资源只保存 HTTPS 链接；本地路径留在桌面端。
+CREATE TABLE IF NOT EXISTS `resource_link` (
+  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+  `name` VARCHAR(128) NOT NULL,
+  `url` VARCHAR(512) NOT NULL,
+  `description` VARCHAR(512),
+  `category` VARCHAR(64),
+  `tags` VARCHAR(256),
+  `project_id` INTEGER,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `deleted` TINYINT NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS `idx_wheel_spin_wheel` ON `wheel_spin_record` (`wheel_id`, `created_at`);
+CREATE INDEX IF NOT EXISTS `idx_resource_link_project` ON `resource_link` (`project_id`);
