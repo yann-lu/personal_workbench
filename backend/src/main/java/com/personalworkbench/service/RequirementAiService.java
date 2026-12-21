@@ -224,8 +224,8 @@ public class RequirementAiService {
     }
 
     private RequirementDetailResponse buildDetail(RequirementResponse card) {
-        RequirementTemplateSupport.Sections sections = RequirementTemplateSupport.parse(
-                contentService.get(card.taskId()).getMarkdown());
+        String markdown = contentService.get(card.taskId()).getMarkdown();
+        RequirementTemplateSupport.Sections sections = RequirementTemplateSupport.parse(markdown);
         String statusOptionId = requirementAiMapper.statusOptionId(card.taskId());
         String statusName = statusSupport.resolveStatusName(card.projectId(), statusOptionId);
         String projectName = extensionMapper.projectName(card.projectId());
@@ -238,7 +238,7 @@ public class RequirementAiService {
         return new RequirementDetailResponse(card.taskId(), card.projectId(), projectName, card.title(),
                 card.externalUrl(), sections.background(), sections.goal(), sections.acceptance(),
                 card.nextStep() != null ? card.nextStep() : sections.nextStep(),
-                sections.relatedDocs(), card.localRef(), statusOptionId, statusName, card.updatedAt(),
+                sections.relatedDocs(), markdown, card.localRef(), statusOptionId, statusName, card.updatedAt(),
                 issues, children);
     }
 

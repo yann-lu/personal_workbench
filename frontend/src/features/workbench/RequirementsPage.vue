@@ -12,6 +12,7 @@ import {
   type RequirementInput,
 } from '@/entities/workbench/api'
 import { getDesktopBridge, type LocalHit } from '@/shared/lib/desktop'
+import { renderMarkdown } from '@/shared/lib/markdown'
 
 const PAGE_SIZE = 20
 
@@ -60,6 +61,14 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)
 const pageLabel = computed(() => `第 ${page.value} / ${totalPages.value} 页，共 ${total.value} 条`)
 const showingForm = computed(() => viewMode.value === 'create' || viewMode.value === 'edit')
 const showingDetail = computed(() => viewMode.value === 'detail')
+const hasTemplateFields = computed(() => {
+  const d = detail.value
+  if (!d) return false
+  return Boolean(d.background || d.goal || d.acceptance || d.nextStep || d.relatedDocs)
+})
+const detailMarkdown = computed(() => detail.value?.markdown?.trim() || '')
+const showMarkdownBody = computed(() => !hasTemplateFields.value && Boolean(detailMarkdown.value))
+const detailMarkdownHtml = computed(() => (showMarkdownBody.value ? renderMarkdown(detailMarkdown.value) : ''))
 
 function listParams() {
   return {
@@ -366,7 +375,8 @@ onMounted(async () => {
           <p class="text-sm text-[var(--text-muted)]">
             {{ detail.projectName }} · {{ detail.statusName || detail.statusOptionId || '状态未设' }}
           </p>
-          <dl class="grid gap-3 text-sm md:grid-cols-2">
+          <div v-if="showMarkdownBody" class="md-body" v-html="detailMarkdownHtml" />
+          <dl v-else class="grid gap-3 text-sm md:grid-cols-2">
             <div class="md:col-span-2">
               <dt class="font-semibold">需求链接</dt>
               <dd class="mt-1 break-all">{{ detail.requirementUrl || '未填写' }}</dd>

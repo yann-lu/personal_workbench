@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  * 需求任务正文 Markdown 模板：与网页创建/AI 写入共用同一章节结构。
  */
 public final class RequirementTemplateSupport {
-    private static final Pattern SECTION = Pattern.compile("(?m)^##\\s+([^\\n]+)\\s*\\n([\\s\\S]*?)(?=\\n##\\s+|$)");
+    private static final Pattern SECTION = Pattern.compile("(?m)^##\\s+([^\\n]+)\\s*\\n([\\s\\S]*?)(?=\\n##\\s+|\\z)");
 
     private RequirementTemplateSupport() {
     }

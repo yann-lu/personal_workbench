@@ -38,6 +38,7 @@ export interface RequirementDetail {
   acceptance: string
   nextStep: string | null
   relatedDocs: string
+  markdown: string
   localRef: string | null
   statusOptionId: string | null
   statusName: string | null

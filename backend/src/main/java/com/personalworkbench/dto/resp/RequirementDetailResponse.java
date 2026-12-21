@@ -14,6 +14,7 @@ public record RequirementDetailResponse(
         String acceptance,
         String nextStep,
         String relatedDocs,
+        String markdown,
         String localRef,
         String statusOptionId,
         String statusName,
