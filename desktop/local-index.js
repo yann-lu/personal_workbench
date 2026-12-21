@@ -112,8 +112,15 @@ function createLocalIndex(stateFile, openPath) {
     return cleaned
   }
 
+  function stripYamlFrontMatter(source) {
+    if (!source.startsWith('---')) return source
+    const matched = source.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/)
+    return matched ? source.slice(matched[0].length) : source
+  }
+
   function titleFromContent(content, relative) {
-    return content.match(/^#\s+(.+)$/m)?.[1]?.trim() || path.basename(relative, '.md')
+    const body = stripYamlFrontMatter(content)
+    return body.match(/^#\s+(.+)$/m)?.[1]?.trim() || path.basename(relative, '.md')
   }
 
   async function assertMarkdownInRoot(root, relative) {

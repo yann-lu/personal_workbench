@@ -62,6 +62,28 @@ test('拒绝绝对路径和向上越界排除规则', async () => {
   }
 })
 
+test('忽略 YAML front matter 提取标题', async () => {
+  const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'workbench-index-'))
+  try {
+    const root = path.join(temporary, 'allowed')
+    await fs.mkdir(root)
+    await fs.writeFile(
+      path.join(root, 'fm.md'),
+      '---\ntype: moc\nstatus: published\n---\n# 真实标题\n正文',
+    )
+    const index = createLocalIndex(path.join(temporary, 'index.json'), async () => '')
+    await index.load()
+    const grant = await index.addRoot(root, 'work')
+    const hit = (await index.search('正文'))[0]
+    assert.equal(hit.title, '真实标题')
+    const read = await index.readNote(hit.id)
+    assert.match(read.content, /^---/)
+    await index.removeRoot(grant.id)
+  } finally {
+    await fs.rm(temporary, { recursive: true, force: true })
+  }
+})
+
 test('目录树、读取、保存冲突检测、新建笔记与文件夹', async () => {
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'workbench-index-'))
   try {

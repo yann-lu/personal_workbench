@@ -21,6 +21,7 @@ import {
   LOCAL_NOTE_EDITOR_ID,
   localNoteToolbarsExclude,
 } from '@/shared/lib/md-editor-setup'
+import { titleAfterFrontMatter } from '@/shared/lib/yaml-front-matter'
 import {
   getDesktopBridge,
   type LocalNote,
@@ -79,6 +80,10 @@ const filteredChildren = computed(() => {
 })
 
 const dirty = computed(() => note.value && draft.value !== note.value.content)
+const displayTitle = computed(() => {
+  const fromBody = titleAfterFrontMatter(draft.value || note.value?.content || '')
+  return fromBody || note.value?.title || '未命名'
+})
 const breadcrumbs = computed(() => {
   if (!note.value) return []
   const parts = note.value.relativePath.split('/')
@@ -372,7 +377,7 @@ onBeforeUnmount(() => {
               </span>
             </div>
             <div class="editor-top-row">
-              <h2>{{ note.title }}</h2>
+              <h2>{{ displayTitle }}</h2>
               <div class="editor-controls">
                 <span v-if="dirty" class="dirty-tag">未保存</span>
                 <time class="meta">{{ note.updatedAt.replace('T', ' ').slice(0, 16) }}</time>

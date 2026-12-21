@@ -12,6 +12,19 @@ import sql from 'highlight.js/lib/languages/sql'
 import yaml from 'highlight.js/lib/languages/yaml'
 import markdownLang from 'highlight.js/lib/languages/markdown'
 import 'md-editor-v3/lib/style.css'
+import { stripYamlFrontMatter } from '@/shared/lib/yaml-front-matter'
+
+export const LOCAL_NOTE_EDITOR_ID = 'wb-local-notes-editor'
+
+export const localNoteToolbarsExclude = [
+  'mermaid',
+  'katex',
+  'github',
+  'save',
+  'fullscreen',
+  'pageFullscreen',
+  'htmlPreview',
+] as const
 
 for (const [name, lang] of [
   ['javascript', javascript],
@@ -36,7 +49,7 @@ for (const [name, lang] of [
   hljs.registerLanguage(name, lang)
 }
 
-/** 禁用 mermaid/katex/echarts 等外网 CDN 扩展，代码高亮使用本地 highlight.js */
+/** 禁用 mermaid/katex/echarts 等外网 CDN 扩展；预览解析时剥离 YAML front matter */
 config({
   editorExtensions: {
     highlight: { instance: hljs },
@@ -47,16 +60,11 @@ config({
     cropper: { js: '', css: '' },
     screenfull: { js: '' },
   },
+  markdownItConfig(md, { editorId }) {
+    if (editorId !== LOCAL_NOTE_EDITOR_ID) return
+    md.core.ruler.before('normalize', 'wb-strip-yaml-frontmatter', (state) => {
+      state.src = stripYamlFrontMatter(state.src)
+      return true
+    })
+  },
 })
-
-export const LOCAL_NOTE_EDITOR_ID = 'wb-local-notes-editor'
-
-export const localNoteToolbarsExclude = [
-  'mermaid',
-  'katex',
-  'github',
-  'save',
-  'fullscreen',
-  'pageFullscreen',
-  'htmlPreview',
-] as const
