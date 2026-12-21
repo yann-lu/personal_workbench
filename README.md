@@ -18,7 +18,7 @@
 - 需求与问题：需求复用现有 `task` 与项目状态；`/requirements` 默认服务端分页列表（`GET /api/requirements?page=&size=`，每页 20），点击进详情，「新增需求」/详情「编辑」显式进入表单；`/issues` 同款分页交互；`?new=1` 深链可直达新增；不带分页参数时接口仍返回数组（首页兼容）
 - AI 写入：MCP/CLI + `packages/workbench-client` 调用 `/api/ai/issues` 与 `/api/ai/requirements`（`record_*` 幂等键或规范化需求链接）；`wb_` 令牌可选 `scopes`（`issues`/`requirements`，省略=全量）；见 [`docs/03-ai-assistant-mcp-cli.md`](docs/03-ai-assistant-mcp-cli.md)
 - 资源与搜索：管理云端 HTTPS 资源和 Mac 本机文件/目录入口；统一搜索分源显示项目、任务、问题、资源与授权 Markdown
-- 本地资料：Mac 桌面端显式授权工作/学习目录，只读增量索引 `.md`，可排除路径、撤销授权、打开原文件；普通浏览器显示本地不可用状态
+- 本地资料：Mac 桌面端授权工作/学习目录，目录树浏览与授权目录内编辑/新建 `.md`（保存写回原文件），增量索引与排除规则；普通浏览器显示本地不可用状态
 - 深色/浅色主题、侧栏菜单自定义（排序/隐藏，仅本设备）、⌘K 命令面板、快捷键、骨架屏、空状态、404、响应式
 
 ## 环境要求

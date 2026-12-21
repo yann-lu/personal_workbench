@@ -1,24 +1,28 @@
 <script setup lang="ts">
+import '@/shared/lib/md-editor-setup'
+import { MdCatalog, MdEditor } from 'md-editor-v3'
+import type { ExposeParam } from 'md-editor-v3'
 import {
   FolderLock,
   FolderPlus,
-  ListTree,
   PanelLeft,
-  Pencil,
   Plus,
   Save,
   Search,
   Settings2,
 } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import Skeleton from '@/shared/ui/Skeleton.vue'
 import EmptyState from '@/shared/ui/EmptyState.vue'
 import { useToastStore } from '@/shared/ui/toast-store'
-import { renderMarkdown } from '@/shared/lib/markdown'
+import { useThemeStore } from '@/stores/theme'
+import {
+  LOCAL_NOTE_EDITOR_ID,
+  localNoteToolbarsExclude,
+} from '@/shared/lib/md-editor-setup'
 import {
   getDesktopBridge,
-  type LocalHit,
   type LocalNote,
   type LocalRoot,
   type LocalTree,
@@ -30,32 +34,35 @@ import {
   dirname,
   filterTree,
   flattenFiles,
-  parseOutline,
   resolveRelativeLink,
 } from './local-library/tree-utils'
 
+type ViewMode = 'read' | 'edit' | 'split'
+
 const bridge = getDesktopBridge()
 const toast = useToastStore()
+const themeStore = useThemeStore()
 
 const roots = ref<LocalRoot[]>([])
-const recent = ref<LocalHit[]>([])
 const activeRootId = ref<string | null>(null)
 const tree = ref<LocalTree | null>(null)
 const selectedId = ref<string | null>(null)
 const note = ref<LocalNote | null>(null)
 const draft = ref('')
-const editMode = ref<'read' | 'edit' | 'split'>('read')
+const viewMode = ref<ViewMode>('read')
 const filter = ref('')
 const expanded = ref(new Set<string>())
 const loading = ref(false)
-const reading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const settingsOpen = ref(false)
 const busy = ref(false)
 const mobileTree = ref(false)
-const mobileOutline = ref(false)
+const catalogOpen = ref(true)
 const narrow = ref(false)
+const editorRef = ref<ExposeParam>()
+
+const editorTheme = computed(() => (themeStore.mode === 'dark' ? 'dark' : 'light'))
 
 const fileIndex = computed(() => {
   if (!tree.value) return new Map<string, LocalTreeNode>()
@@ -75,20 +82,28 @@ const dirty = computed(() => note.value && draft.value !== note.value.content)
 const breadcrumbs = computed(() => {
   if (!note.value) return []
   const parts = note.value.relativePath.split('/')
-  const crumbs: { label: string; path: string }[] = [{ label: note.value.root, path: '' }]
-  let acc = ''
-  for (let i = 0; i < parts.length; i++) {
-    acc = acc ? `${acc}/${parts[i]}` : parts[i]
-    crumbs.push({ label: parts[i], path: acc })
-  }
+  const crumbs: { label: string }[] = [{ label: note.value.root }]
+  for (const part of parts) crumbs.push({ label: part })
   return crumbs
 })
-const rendered = computed(() => renderMarkdown(draft.value || note.value?.content || ''))
-const outline = computed(() => parseOutline(draft.value || note.value?.content || ''))
 
 function matchNarrow() {
   narrow.value = window.matchMedia('(max-width: 1023px)').matches
 }
+
+async function applyViewMode() {
+  await nextTick()
+  const editor = editorRef.value
+  if (!editor) return
+  if (viewMode.value === 'read') {
+    editor.togglePreviewOnly(true)
+  } else {
+    editor.togglePreviewOnly(false)
+    editor.togglePreview(viewMode.value === 'split')
+  }
+}
+
+watch(viewMode, () => void applyViewMode())
 
 async function loadRoots() {
   if (!bridge) return
@@ -96,7 +111,6 @@ async function loadRoots() {
   error.value = ''
   try {
     roots.value = await bridge.localRoots()
-    recent.value = await bridge.localRecent()
     if (!activeRootId.value && roots.value.length) {
       activeRootId.value = roots.value.find((r) => r.kind === 'work')?.id ?? roots.value[0].id
     }
@@ -128,18 +142,16 @@ async function loadTree(rootId: string) {
 async function openNote(id: string) {
   if (!bridge) return
   if (dirty.value && !window.confirm('当前笔记未保存，确定切换？')) return
-  reading.value = true
   error.value = ''
   try {
     note.value = await bridge.localRead(id)
     draft.value = note.value.content
     selectedId.value = id
-    editMode.value = 'read'
+    viewMode.value = 'read'
     mobileTree.value = false
+    await applyViewMode()
   } catch {
     error.value = '无法读取笔记'
-  } finally {
-    reading.value = false
   }
 }
 
@@ -168,7 +180,6 @@ async function saveNote() {
     }
     toast.success('笔记已保存')
     await loadTree(activeRootId.value!)
-    recent.value = await bridge.localRecent()
   } catch (e) {
     error.value = e instanceof Error ? e.message : '保存失败'
   } finally {
@@ -176,15 +187,15 @@ async function saveNote() {
   }
 }
 
-function cancelEdit() {
-  if (!note.value) return
-  draft.value = note.value.content
-  editMode.value = 'read'
+function bindPreviewLinks() {
+  const wrap = document.getElementById(`${LOCAL_NOTE_EDITOR_ID}-preview-wrapper`)
+  if (!wrap || (wrap as HTMLElement & { dataset: { wbBound?: string } }).dataset.wbBound) return
+  wrap.addEventListener('click', onPreviewClick)
+  ;(wrap as HTMLElement & { dataset: { wbBound?: string } }).dataset.wbBound = '1'
 }
 
-function onReaderClick(event: MouseEvent) {
-  const target = event.target as HTMLElement | null
-  const anchor = target?.closest('a')
+function onPreviewClick(event: MouseEvent) {
+  const anchor = (event.target as HTMLElement | null)?.closest('a')
   if (!anchor || !note.value) return
   const href = anchor.getAttribute('href') || ''
   const resolved = resolveRelativeLink(note.value.relativePath, href)
@@ -258,7 +269,8 @@ async function createNote() {
     const created = await bridge.localCreateNote(activeRootId.value, relativeDir, title.trim())
     await loadTree(activeRootId.value)
     await openNote(created.id)
-    editMode.value = 'edit'
+    viewMode.value = 'edit'
+    await applyViewMode()
     toast.success('笔记已创建')
   } catch (e) {
     error.value = e instanceof Error ? e.message : '创建失败'
@@ -289,75 +301,55 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="library-page">
-    <header class="library-header">
+  <div class="notes-page">
+    <header class="notes-top">
       <div>
         <h1>本地笔记</h1>
-        <p>在授权目录内预览与编辑 Markdown；正文与索引仅存本机，不写云端。</p>
+        <p>授权目录内浏览与编辑 Markdown，内容仅保存在本机。</p>
       </div>
-      <div class="library-actions">
-        <button v-if="narrow && bridge" type="button" class="ghost-btn" @click="mobileTree = !mobileTree">
+      <div class="notes-top-actions">
+        <button v-if="narrow && bridge" type="button" class="btn-ghost" @click="mobileTree = !mobileTree">
           <PanelLeft :size="16" />目录
         </button>
-        <button v-if="bridge" type="button" class="ghost-btn" @click="settingsOpen = true">
+        <button v-if="bridge" type="button" class="btn-ghost" @click="settingsOpen = true">
           <Settings2 :size="16" />目录管理
         </button>
       </div>
     </header>
 
-    <p v-if="error" role="alert" class="alert">{{ error }}</p>
+    <p v-if="error" role="alert" class="notes-alert">{{ error }}</p>
 
-    <section v-if="!bridge" class="panel empty-shell">
+    <section v-if="!bridge" class="panel notes-empty">
       <EmptyState
         title="请在桌面端打开本地笔记"
-        hint="浏览器无法访问本机目录。使用 Mac 桌面壳授权工作/学习文件夹后，可在此浏览、编辑 Markdown。"
+        hint="浏览器无法访问本机目录。请使用 Mac 桌面壳授权文件夹后在此编辑。"
       >
         <RouterLink to="/search" class="text-accent">前往统一搜索</RouterLink>
       </EmptyState>
     </section>
 
-    <Skeleton v-else-if="loading && !tree" height="320px" />
+    <Skeleton v-else-if="loading && !tree" height="360px" />
 
-    <section v-else-if="!roots.length" class="panel empty-shell">
-      <EmptyState
-        title="尚未授权目录"
-        hint="点击「目录管理」选择工作或学习文件夹，即可建立笔记目录树。"
-        cta="去授权"
-        @action="settingsOpen = true"
-      />
+    <section v-else-if="!roots.length" class="panel notes-empty">
+      <EmptyState title="尚未授权目录" hint="点击目录管理选择工作/学习文件夹。" cta="去授权" @action="settingsOpen = true" />
     </section>
 
-    <div v-else class="library-layout">
-      <aside class="tree-panel" :class="{ 'mobile-open': mobileTree }">
-        <div class="tree-toolbar">
-          <select v-model="activeRootId" class="root-select" aria-label="授权目录">
-            <option v-for="root in roots" :key="root.id" :value="root.id">
-              {{ root.name }}（{{ root.kind === 'work' ? '工作' : '学习' }}）
-            </option>
-          </select>
-          <div class="tree-search">
-            <Search :size="14" />
-            <input v-model="filter" type="search" placeholder="筛选笔记…" aria-label="筛选笔记" />
-          </div>
-          <div class="tree-actions">
-            <button type="button" class="ghost-btn" @click="createNote"><Plus :size="14" />新建笔记</button>
-            <button type="button" class="ghost-btn" @click="createFolder"><FolderPlus :size="14" />新建文件夹</button>
-          </div>
+    <div v-else class="notes-layout">
+      <aside class="panel notes-tree" :class="{ 'is-open': mobileTree }">
+        <select v-model="activeRootId" class="root-select" aria-label="授权目录">
+          <option v-for="root in roots" :key="root.id" :value="root.id">
+            {{ root.name }}（{{ root.kind === 'work' ? '工作' : '学习' }}）
+          </option>
+        </select>
+        <label class="tree-filter">
+          <Search :size="15" />
+          <input v-model="filter" type="search" placeholder="筛选笔记" aria-label="筛选笔记" />
+        </label>
+        <div class="tree-actions">
+          <button type="button" class="btn-ghost" @click="createNote"><Plus :size="14" />新建笔记</button>
+          <button type="button" class="btn-ghost" @click="createFolder"><FolderPlus :size="14" />新建文件夹</button>
         </div>
-        <section v-if="recent.length" class="recent-block">
-          <h3>最近修改</h3>
-          <button
-            v-for="hit in recent.slice(0, 6)"
-            :key="hit.id"
-            type="button"
-            class="recent-item"
-            @click="openNote(hit.id)"
-          >
-            <strong>{{ hit.title }}</strong>
-            <span>{{ hit.relativePath }}</span>
-          </button>
-        </section>
-        <nav class="tree-scroll" aria-label="笔记目录树">
+        <nav class="tree-body" aria-label="笔记目录">
           <NoteTreeNode
             v-for="node in filteredChildren"
             :key="node.relativePath"
@@ -368,83 +360,77 @@ onBeforeUnmount(() => {
             @select="openNote"
             @toggle="toggleFolder"
           />
-          <p v-if="!filteredChildren.length" class="text-sm text-muted px-2 py-4">没有匹配的笔记</p>
         </nav>
       </aside>
 
-      <main class="reader-panel">
+      <section class="panel notes-editor-card">
         <template v-if="note">
-          <nav class="breadcrumbs" aria-label="路径">
-            <span v-for="(crumb, index) in breadcrumbs" :key="crumb.path + index">
-              <span v-if="index">/</span>{{ crumb.label }}
-            </span>
-          </nav>
-          <header class="reader-header">
-            <h2>{{ note.title }}</h2>
-            <div class="reader-tools">
-              <span v-if="dirty" class="dirty">未保存</span>
-              <time class="meta">{{ note.updatedAt.replace('T', ' ').slice(0, 16) }}</time>
-              <div class="mode-toggle">
-                <button type="button" :class="{ on: editMode === 'read' }" @click="editMode = 'read'">阅读</button>
-                <button type="button" :class="{ on: editMode === 'edit' }" @click="editMode = 'edit'">
-                  <Pencil :size="14" />编辑
-                </button>
-                <button type="button" :class="{ on: editMode === 'split' }" @click="editMode = 'split'">分屏</button>
-              </div>
-              <button
-                v-if="dirty"
-                type="button"
-                class="primary-btn"
-                :disabled="saving"
-                @click="saveNote"
-              >
-                <Save :size="14" />保存
-              </button>
-              <button v-if="dirty" type="button" class="ghost-btn" @click="cancelEdit">取消</button>
-              <button
-                v-if="narrow"
-                type="button"
-                class="ghost-btn"
-                @click="mobileOutline = !mobileOutline"
-              >
-                <ListTree :size="14" />大纲
-              </button>
+          <div class="editor-top">
+            <div class="crumbs">
+              <span v-for="(crumb, i) in breadcrumbs" :key="i">
+                <span v-if="i > 0" class="sep">/</span>{{ crumb.label }}
+              </span>
             </div>
-          </header>
-          <div class="reader-body" :class="editMode">
-            <textarea
-              v-if="editMode !== 'read'"
-              v-model="draft"
-              class="editor"
-              aria-label="Markdown 正文"
-            />
-            <article
-              v-if="editMode !== 'edit'"
-              class="markdown-body prose"
-              v-html="rendered"
-              @click="onReaderClick"
-            />
-            <aside v-if="!narrow || mobileOutline" class="outline">
-              <h3>大纲</h3>
-              <button
-                v-for="(item, index) in outline"
-                :key="index + item.text"
-                type="button"
-                class="outline-item"
-                :style="{ paddingLeft: `${6 + (item.level - 1) * 10}px` }"
-              >
-                {{ item.text }}
-              </button>
-              <p v-if="!outline.length" class="text-xs text-muted">无标题</p>
+            <div class="editor-top-row">
+              <h2>{{ note.title }}</h2>
+              <div class="editor-controls">
+                <span v-if="dirty" class="dirty-tag">未保存</span>
+                <time class="meta">{{ note.updatedAt.replace('T', ' ').slice(0, 16) }}</time>
+                <div class="mode-switch">
+                  <button type="button" :class="{ active: viewMode === 'read' }" @click="viewMode = 'read'">阅读</button>
+                  <button type="button" :class="{ active: viewMode === 'split' }" @click="viewMode = 'split'">分屏</button>
+                  <button type="button" :class="{ active: viewMode === 'edit' }" @click="viewMode = 'edit'">编辑</button>
+                </div>
+                <button
+                  type="button"
+                  class="btn-primary"
+                  :disabled="!dirty || saving"
+                  @click="saveNote"
+                >
+                  <Save :size="14" />保存
+                </button>
+                <button
+                  v-if="viewMode !== 'edit'"
+                  type="button"
+                  class="btn-ghost"
+                  @click="catalogOpen = !catalogOpen"
+                >
+                  大纲
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="editor-main">
+            <div class="editor-surface">
+              <MdEditor
+                :id="LOCAL_NOTE_EDITOR_ID"
+                ref="editorRef"
+                v-model="draft"
+                language="zh-CN"
+                :theme="editorTheme"
+                :preview="viewMode === 'split'"
+                :footers="[]"
+                :no-mermaid="true"
+                :no-katex="true"
+                :no-echarts="true"
+                :toolbars-exclude="[...localNoteToolbarsExclude]"
+                class="wb-md-editor"
+                @on-save="saveNote"
+                @on-remount="bindPreviewLinks"
+                @on-html-changed="bindPreviewLinks"
+              />
+            </div>
+            <aside v-if="catalogOpen && viewMode !== 'edit'" class="catalog-rail">
+              <MdCatalog :editor-id="LOCAL_NOTE_EDITOR_ID" :theme="editorTheme" />
             </aside>
           </div>
         </template>
         <EmptyState
           v-else
           title="选择一篇笔记"
-          hint="从左侧目录树或「最近修改」打开 Markdown；支持相对链接跳转与同目录新建。"
+          hint="从左侧目录树打开 Markdown 文件。"
         />
-      </main>
+      </section>
     </div>
 
     <LibrarySettingsDialog
@@ -467,288 +453,239 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.library-page {
+.notes-page {
   height: 100%;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  min-height: 0;
   background: var(--bg-canvas);
 }
-.library-header {
+.notes-top {
   display: flex;
-  flex-wrap: wrap;
-  gap: 12px 20px;
-  align-items: flex-start;
   justify-content: space-between;
-  padding: clamp(16px, 2vw, 28px) clamp(16px, 2.4vw, 32px) 12px;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 20px 24px 10px;
 }
-.library-header h1 {
-  font-size: clamp(22px, 2vw, 26px);
+.notes-top h1 {
+  font-size: 24px;
   font-weight: 700;
 }
-.library-header p {
+.notes-top p {
   margin-top: 4px;
-  font-size: 13px;
   color: var(--text-muted);
+  font-size: 13px;
 }
-.library-actions {
+.notes-top-actions {
   display: flex;
   gap: 8px;
 }
-.alert {
-  margin: 0 clamp(16px, 2.4vw, 32px) 8px;
+.notes-alert {
+  margin: 0 24px 8px;
   padding: 10px 14px;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--tag-red-soft);
   color: var(--tag-red-text);
   font-size: 13px;
 }
-.library-layout {
+.notes-layout {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
-  gap: 12px;
-  padding: 0 clamp(12px, 2vw, 24px) 16px;
+  grid-template-columns: 272px minmax(0, 1fr);
+  gap: 14px;
+  padding: 0 20px 18px;
 }
-.tree-panel {
+.notes-tree {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  box-shadow: var(--shadow-soft);
+  gap: 10px;
+  padding: 14px;
 }
-.tree-toolbar {
-  padding: 12px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.root-select,
+.tree-filter input {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--control-border);
+  background: var(--bg-canvas);
+  font-size: 13px;
 }
 .root-select {
-  width: 100%;
-  border-radius: 8px;
-  border: 1px solid var(--control-border);
   padding: 8px 10px;
-  font-size: 13px;
-  background: var(--bg-surface);
 }
-.tree-search {
+.tree-filter {
   display: flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--control-border);
-  border-radius: 8px;
   padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--control-border);
+  background: var(--bg-canvas);
+  color: var(--text-muted);
 }
-.tree-search input {
-  flex: 1;
+.tree-filter input {
   border: 0;
-  background: transparent;
   padding: 8px 0;
-  font-size: 13px;
+  background: transparent;
 }
 .tree-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.recent-block {
-  padding: 10px 12px 4px;
-  border-bottom: 1px solid var(--border);
-}
-.recent-block h3 {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  margin-bottom: 6px;
-}
-.recent-item {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 6px 4px;
-  border-radius: 6px;
-  font-size: 12px;
-}
-.recent-item:hover {
-  background: var(--bg-hover);
-}
-.recent-item span {
-  display: block;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-.tree-scroll {
+.tree-body {
   flex: 1;
   overflow: auto;
-  padding: 8px 6px 12px;
+  margin-top: 4px;
 }
-.reader-panel {
+.notes-editor-card {
   min-height: 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  box-shadow: var(--shadow-soft);
-  padding: clamp(12px, 1.6vw, 20px);
+  padding: 14px 16px 12px;
 }
-.breadcrumbs {
+.editor-top {
+  margin-bottom: 10px;
+}
+.crumbs {
   font-size: 12px;
   color: var(--text-muted);
-  margin-bottom: 8px;
 }
-.reader-header {
+.crumbs .sep {
+  margin: 0 4px;
+}
+.editor-top-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12px;
+  gap: 10px;
+  margin-top: 6px;
 }
-.reader-header h2 {
+.editor-top-row h2 {
   font-size: 20px;
   font-weight: 700;
 }
-.reader-tools {
+.editor-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
   align-items: center;
+  gap: 8px;
   font-size: 12px;
 }
-.dirty {
+.dirty-tag {
   color: var(--tag-orange-text);
   font-weight: 600;
 }
 .meta {
   color: var(--text-muted);
 }
-.mode-toggle {
+.mode-switch {
   display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   overflow: hidden;
+  border: 1px solid var(--border);
 }
-.mode-toggle button {
+.mode-switch button {
   padding: 6px 10px;
   font-size: 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }
-.mode-toggle button.on {
+.mode-switch button.active {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
 }
-.reader-body {
+.editor-main {
   flex: 1;
   min-height: 0;
   display: grid;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
 }
-.reader-body.read {
-  grid-template-columns: minmax(0, 1fr) 200px;
+.editor-surface {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
-.reader-body.edit {
-  grid-template-columns: minmax(0, 1fr);
-}
-.reader-body.split {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-}
-.editor {
-  width: 100%;
-  min-height: 280px;
-  height: 100%;
-  resize: vertical;
-  border-radius: 12px;
-  border: 1px solid var(--control-border);
-  padding: 14px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
-  line-height: 1.6;
-  background: var(--bg-canvas);
-}
-.markdown-body {
+.catalog-rail {
+  width: 200px;
+  min-height: 0;
   overflow: auto;
-  padding: 4px 6px 12px;
-  min-height: 200px;
-}
-.outline {
   border-left: 1px solid var(--border);
-  padding-left: 10px;
-  overflow: auto;
+  padding-left: 8px;
 }
-.outline h3 {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  margin-bottom: 6px;
+.notes-empty {
+  margin: 0 20px 20px;
 }
-.outline-item {
-  display: block;
-  width: 100%;
-  text-align: left;
-  font-size: 12px;
-  padding: 4px 0;
-  color: var(--text-secondary);
-}
-.ghost-btn,
-.primary-btn {
+.btn-ghost,
+.btn-primary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border-radius: 8px;
-  padding: 7px 12px;
+  border-radius: 10px;
+  padding: 7px 11px;
   font-size: 12px;
   font-weight: 500;
 }
-.ghost-btn {
+.btn-ghost {
+  background: var(--bg-canvas);
   border: 1px solid var(--border);
-  background: var(--bg-surface);
 }
-.primary-btn {
+.btn-primary {
   background: var(--accent);
   color: var(--accent-contrast);
-}
-.empty-shell {
-  margin: 0 clamp(12px, 2vw, 24px);
 }
 .drawer-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(10, 18, 24, 0.35);
   z-index: 40;
+  background: rgba(10, 18, 24, 0.35);
+}
+:deep(.wb-md-editor) {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  border: 0;
+  box-shadow: none;
+}
+:deep(.wb-md-editor .md-editor) {
+  height: 100%;
+  min-height: 420px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
 }
 @media (max-width: 1023px) {
-  .library-layout {
+  .notes-layout {
     grid-template-columns: minmax(0, 1fr);
   }
-  .tree-panel {
+  .notes-tree {
     position: fixed;
     z-index: 50;
     top: 72px;
     left: 12px;
     right: 12px;
     bottom: 12px;
-    transform: translateX(-110%);
+    transform: translateX(-108%);
     transition: transform 0.2s ease;
   }
-  .tree-panel.mobile-open {
+  .notes-tree.is-open {
     transform: translateX(0);
   }
-  .reader-body.read {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .outline {
-    border-left: 0;
-    border-top: 1px solid var(--border);
-    padding-top: 10px;
+  .catalog-rail {
+    position: absolute;
+    right: 8px;
+    top: 120px;
+    bottom: 12px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 8px;
+    z-index: 5;
+    box-shadow: var(--shadow-soft);
   }
 }
 </style>
