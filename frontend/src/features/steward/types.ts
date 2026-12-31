@@ -144,8 +144,10 @@ export interface StewardConfirmResponse {
 
 export interface StewardHealth {
   ready: boolean
+  configured?: boolean
   model: string
   mode: string
+  message?: string
 }
 
 export interface StewardMessage {

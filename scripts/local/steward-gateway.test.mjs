@@ -3,10 +3,12 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { MAGPIE_ENDPOINT, MAGPIE_MODEL } from './learning-gateway.mjs'
 import {
+  CLOUD_MODEL_UNCONFIGURED_MESSAGE,
   TRUSTED_ORIGIN,
   createGatewayServer,
   createStewardService,
   isTrustedStewardRequest,
+  parseStewardModelConfig,
   resolveDueDate,
   validateChatInput,
 } from './steward-gateway.mjs'
@@ -1209,4 +1211,146 @@ test('模型引用的记录不在真实查询、关注或本地解析结果中�
     }),
     (error) => error.status === 400 && /不在最近查询/.test(error.message),
   )
+})
+
+test('云端模型配置只接受固定聊天端点、HTTPS 或回环 HTTP 与合法模型名', () => {
+  const local = parseStewardModelConfig('{"authorization":"Bearer local"}')
+  assert.equal(local.authorization, 'Bearer local')
+  assert.equal(local.endpoint, MAGPIE_ENDPOINT)
+  assert.equal(local.model, MAGPIE_MODEL)
+
+  const cloud = parseStewardModelConfig(JSON.stringify({
+    authorization: 'Bearer cloud',
+    endpoint: 'https://amr-link.open-design.ai/v1/chat/completions',
+    model: 'deepseek-v4.1-flash-1214',
+  }))
+  assert.equal(cloud.endpoint, 'https://amr-link.open-design.ai/v1/chat/completions')
+  assert.equal(cloud.model, 'deepseek-v4.1-flash-1214')
+
+  for (const config of [
+    { authorization: 'Bearer x', endpoint: 'http://amr-link.open-design.ai/v1/chat/completions' },
+    { authorization: 'Bearer x', endpoint: 'https://amr-link.open-design.ai/v2/chat/completions' },
+    { authorization: 'Bearer x', endpoint: 'https://user:pass@amr-link.open-design.ai/v1/chat/completions' },
+    { authorization: 'Bearer x', endpoint: 'https://amr-link.open-design.ai/v1/chat/completions?url=evil' },
+    { authorization: 'Bearer x', model: 'bad model name' },
+    { authorization: 'Basic x' },
+  ]) {
+    assert.throws(() => parseStewardModelConfig(JSON.stringify(config)))
+  }
+})
+
+test('受信 HTTP 云端入口严格匹配转发协议、主机、来源与登录', async () => {
+  const trustedOrigin = 'http://101.34.207.232'
+  const server = createGatewayServer({
+    authorization: 'Bearer test-secret',
+    trustedOrigin,
+    mode: 'cloud-steward',
+    endpoint: 'https://amr-link.open-design.ai/v1/chat/completions',
+    model: 'deepseek-v4.1-flash-1214',
+    verifyToken: async () => {},
+    service: {
+      async chat() { return { reply: 'ok' } },
+      async confirm() { return {} },
+    },
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`
+    const headers = {
+      Origin: trustedOrigin,
+      Authorization: 'Bearer test-token',
+      'X-Forwarded-Proto': 'http',
+      'X-Forwarded-Host': '101.34.207.232',
+    }
+    const valid = await fetch(`${base}/api/steward/health`, { headers })
+    assert.equal(valid.status, 200)
+    const body = await valid.json()
+    assert.equal(body.data.ready, true)
+    assert.equal(body.data.configured, true)
+    assert.equal(body.data.mode, 'cloud-steward')
+    assert.equal(body.data.model, 'deepseek-v4.1-flash-1214')
+
+    assert.equal((await fetch(`${base}/api/steward/health`, {
+      headers: { ...headers, 'X-Forwarded-Proto': 'https' },
+    })).status, 403)
+    assert.equal((await fetch(`${base}/api/steward/health`, {
+      headers: { ...headers, Origin: 'https://127.0.0.1:18443' },
+    })).status, 403)
+    assert.equal((await fetch(`${base}/api/steward/health`, {
+      headers: { ...headers, Authorization: '' },
+    })).status, 401)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test('云端未配置模型时健康接口返回明确横幅状态且聊天不调用模型', async () => {
+  const server = createGatewayServer({
+    trustedOrigin: 'http://101.34.207.232',
+    mode: 'cloud-steward',
+    allowUnconfigured: true,
+    verifyToken: async () => {},
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`
+    const headers = {
+      Origin: 'http://101.34.207.232',
+      Authorization: 'Bearer test-token',
+      'X-Forwarded-Proto': 'http',
+      'X-Forwarded-Host': '101.34.207.232',
+      'Content-Type': 'application/json',
+    }
+    const health = await fetch(`${base}/api/steward/health`, { headers })
+    assert.equal(health.status, 200)
+    const payload = await health.json()
+    assert.equal(payload.data.ready, false)
+    assert.equal(payload.data.configured, false)
+    assert.equal(payload.data.message, CLOUD_MODEL_UNCONFIGURED_MESSAGE)
+
+    const chat = await fetch(`${base}/api/steward/chat`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ input: '查项目', scope: { projectId: null } }),
+    })
+    assert.equal(chat.status, 503)
+    assert.equal((await chat.json()).message, CLOUD_MODEL_UNCONFIGURED_MESSAGE)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test('云端管家使用配置的上游端点与模型，不向模型转发 Cookie', async () => {
+  const backend = createMockBackend()
+  const endpoint = 'https://amr-link.open-design.ai/v1/chat/completions'
+  const model = 'deepseek-v4.1-flash-1214'
+  let seen = null
+  const service = createStewardService({
+    authorization: 'Bearer cloud-secret',
+    endpoint,
+    model,
+    fetchImpl: async (url, options = {}) => {
+      if (url === endpoint) {
+        seen = { url, options, payload: JSON.parse(options.body) }
+        return jsonResponse(200, {
+          choices: [{ message: { content: JSON.stringify({ action: 'query', query: { kind: 'projects' } }) } }],
+        })
+      }
+      return backend.apiFetch(url, options)
+    },
+    ledger: { get() { return null }, set() {}, remove() {} },
+    now: () => Date.parse('2026-12-31T10:00:00+08:00'),
+  })
+  const result = await service.chat('test-token', {
+    input: '有哪些项目',
+    scope: { projectId: null },
+  })
+  assert.equal(result.mode, 'query')
+  assert.equal(seen.url, endpoint)
+  assert.equal(seen.payload.model, model)
+  assert.equal(seen.options.headers.Authorization, 'Bearer cloud-secret')
+  assert.equal(seen.options.headers.Cookie, undefined)
+  assert.equal(JSON.stringify(seen.payload).includes('test-token'), false)
 })

@@ -32,6 +32,10 @@ import Dialog from '@/shared/ui/Dialog.vue'
 import { renderMarkdown } from '@/shared/lib/markdown'
 import { parseTraceBotEntry } from '@/shared/lib/tracebot-entry'
 import {
+  isPublicHttpOrigin,
+  PUBLIC_HTTP_ASSISTANT_NOTICE,
+} from '@/features/assistant/entry-access'
+import {
   AssistantHttpError,
   DEFAULT_LOCAL_ASSISTANT_URL,
   assistantDisplayUrl,
@@ -82,6 +86,7 @@ interface RetryPayload {
 const route = useRoute()
 const router = useRouter()
 const toastStore = useToastStore()
+const publicHttpEntry = isPublicHttpOrigin()
 
 const issueId = computed(() => {
   const raw = route.query.issue
@@ -98,7 +103,7 @@ let issueSequence = 0
 
 const connection = ref<'checking' | 'online' | 'offline'>('checking')
 const connectionError = ref('')
-const displayUrl = ref(assistantDisplayUrl())
+const displayUrl = ref(publicHttpEntry ? '' : assistantDisplayUrl())
 const effectiveConfig = ref<TraceBotEffectiveConfig | null>(null)
 const models = ref<TraceBotModel[]>([])
 const skills = ref<TraceBotSkill[]>([])
@@ -166,6 +171,7 @@ const statusLabels: Record<string, string> = {
 const isOnline = computed(() => connection.value === 'online')
 const isChecking = computed(() => connection.value === 'checking')
 const connectionLabel = computed(() => {
+  if (publicHttpEntry) return '请用本机入口'
   if (connection.value === 'online') return '本机已连接'
   if (connection.value === 'checking') return '正在连接'
   return '未连接'
@@ -396,6 +402,13 @@ function refreshConnectionMeta(): void {
 }
 
 async function checkConnection(showFeedback = false): Promise<void> {
+  if (publicHttpEntry) {
+    connection.value = 'offline'
+    connectionError.value = PUBLIC_HTTP_ASSISTANT_NOTICE
+    displayUrl.value = ''
+    if (showFeedback) toastStore.info(PUBLIC_HTTP_ASSISTANT_NOTICE)
+    return
+  }
   const sequence = ++connectionSequence
   connection.value = 'checking'
   connectionError.value = ''
@@ -522,6 +535,10 @@ function dissociateIssue(): void {
 }
 
 function openConnectionSettings(): void {
+  if (publicHttpEntry) {
+    toastStore.info(PUBLIC_HTTP_ASSISTANT_NOTICE)
+    return
+  }
   entryDraft.value = readAssistantLocalEntry() || DEFAULT_LOCAL_ASSISTANT_URL
   entryError.value = ''
   connectionDialogOpen.value = true
@@ -601,6 +618,10 @@ function openHistory(): void {
     return
   }
   if (!isOnline.value) {
+    if (publicHttpEntry) {
+      toastStore.info(PUBLIC_HTTP_ASSISTANT_NOTICE)
+      return
+    }
     toastStore.error('本机排查助手未连接，无法读取历史会话')
     return
   }
@@ -1017,7 +1038,9 @@ function handleStreamEvent(
 
 async function sendMessage(retry?: RetryPayload): Promise<void> {
   if (!isOnline.value) {
-    connectionError.value = '无法连接本机排查助手，请确认本机服务已启动并重试'
+    connectionError.value = publicHttpEntry
+      ? PUBLIC_HTTP_ASSISTANT_NOTICE
+      : '无法连接本机排查助手，请确认本机服务已启动并重试'
     return
   }
   if (isStreaming.value) return
@@ -1360,7 +1383,16 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div v-if="connection === 'offline'" class="asst-offline" role="alert">
+    <div v-if="publicHttpEntry" class="asst-offline" role="status">
+      <div class="asst-offline-main">
+        <span class="asst-offline-icon"><TriangleAlert :size="17" /></span>
+        <div>
+          <strong>请在本机打开排查助手</strong>
+          <p>{{ PUBLIC_HTTP_ASSISTANT_NOTICE }}</p>
+        </div>
+      </div>
+    </div>
+    <div v-else-if="connection === 'offline'" class="asst-offline" role="alert">
       <div class="asst-offline-main">
         <span class="asst-offline-icon"><TriangleAlert :size="17" /></span>
         <div>
@@ -1541,7 +1573,7 @@ onBeforeUnmount(() => {
               rows="2"
               maxlength="8000"
               :disabled="!isOnline"
-              :placeholder="isOnline ? '描述问题、粘贴报错，或从上方带入已确认的脱敏摘要…' : '本机排查助手未连接，连接后即可输入'"
+              :placeholder="publicHttpEntry ? '请在本机打开 https://127.0.0.1:18443/assistant 使用排查助手' : isOnline ? '描述问题、粘贴报错，或从上方带入已确认的脱敏摘要…' : '本机排查助手未连接，连接后即可输入'"
               aria-label="给排查助手发消息"
               @input="handleComposerInput"
               @keydown="handleComposerKeydown"

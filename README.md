@@ -25,7 +25,7 @@
 - 未安排与旧链接兼容：独立收件箱菜单/首页按钮已移除；旧无日期记录保留，在 `/today` 的“未安排”筛选找回并可“安排今天”；旧 `/inbox` 自动跳转 `/today?filter=unscheduled`
 - 工作分区导航：项目、需求、问题、今日任务、排查助手在列表、详情、搜索直达、刷新和窄屏下持续可见可点，原表格/看板/视图与筛选保留
 - 站内排查助手（`/assistant` 内嵌）：工作台原生子页直接复用本机 TraceBot 接口，不新开窗口、无弹窗；主导航直达 `/assistant` 不强制关联问题，问题深链 `?issue=:id` 与旧 `/issues/:id/trace` 兼容保留，脱敏摘要经人工确认后才填入输入框且不自动发送，人工确认后才回填状态/根因/下一步与时间线
-- 工作台助手（本机 18443，未发布云端）：`/steward` 独立页与顶栏全局右侧抽屉共享会话和范围；自动识别当前项目/整个工作台，白名单查询当前权限下的项目、需求、问题时间线与待办；自然语言新增先生成可编辑草稿，用户显式确认才写入并防重/可重试；可站内交接已有 `/assistant`，不自动发送排查消息
+- 工作台助手（V6 已发布腾讯云，并保留本机 18443）：`/steward` 独立页与顶栏全局右侧抽屉共享会话和范围；公网云端与 18443 本机均提供相同页面，云端经同源 `/api/steward/*` 受限网关接入已配置模型；自动识别当前项目/整个工作台，白名单查询当前权限下的项目、需求、问题时间线与待办；自然语言新增先生成可编辑草稿，用户显式确认才写入并防重/可重试；问题卡片可站内交接已有 `/assistant`，不自动发送排查消息
 - 一句话学习计划：打开 `/learning` 输入一句目标，可填当前基础与每日分钟；AI 生成为有序步骤并带“做什么/如何验收”，支持预览、修改、增删/排序、重新生成、确认保存，确认前不落库、不创建项目/任务；进入后按真实完成/撤销显示当前一步、下一步和进度
 - 继续学习与旧进度：旧学习关联仍只引用已有任务和不透明本地笔记标识，进度从任务子任务实时派生并保留在折叠区；示例数据只用于虚构演示，不写入正式数据
 - AI 工具箱：按 Skill / MCP / 项目 / 评测四组查找公开摘要并跳转既有能力库、项目或资源入口，不另造专业系统或评测平台
@@ -39,9 +39,11 @@
 5. 学习 `/learning` 打开即可输入一句目标（如“我是 Java 后端，想每天用 20 分钟学习 Agent 评测”），可选基础与每日分钟；生成预览可修改、增删/排序步骤、重新生成，确认后才保存。手动创建始终可用；保存后按实际完成/撤销推进当前一步与下一步，旧版任务关联进度保留在折叠区。
 6. 站内排查助手从首页按钮、工作页按钮或工作分区“排查助手”进入 `/assistant`；页面内嵌加载本机 TraceBot，不弹窗，不自动关联问题。需要关联时使用 `/assistant?issue=:id` 或旧 `/issues/:id/trace`。本机入口只保存在当前浏览器，默认 8090；旧 19390 键会归一为根地址，保存默认 8090 会覆盖并清理旧键。自定义回环入口因网络失败/超时不可达时，下一次连接会额外尝试并持久化默认 8090；HTTP 401/403 等鉴权错误不回退，两个地址都不可达时保留原配置并显示离线。
 
-### 工作台管家怎么用（Mac 本机 18443）
+### 工作台管家怎么用（云端 V6 与本机 18443）
 
-1. 打开 `https://127.0.0.1:18443/steward`，或在任意页面点顶栏“工作台助手”打开右侧抽屉；抽屉保留当前页面，`Esc` 关闭，独立页与抽屉共享会话。
+- 公网入口：`http://101.34.207.232/steward`，或在任意页面点顶栏“工作台助手”打开右侧抽屉；云端管家经同源 `/api/steward/*` 由 systemd `personal-workbench-steward`（仅监听 `127.0.0.1:19444`）提供，模型走云端 0600 私有配置中的可达上游与 `deepseek-v4.1-flash-1214`，业务数据与鉴权仍走腾讯云原服务。公网 HTTP 页面受浏览器安全上下文限制不能直连 Mac 回环 `8090`，问题卡片点“交给排查”会提示改用 `https://127.0.0.1:18443/assistant`，不跳转、不弹窗、不开放代理。
+- 本机入口：`https://127.0.0.1:18443/steward`（或顶栏抽屉）。本机 Caddy 将 `/api/steward/*` 精确转到本机 LaunchAgent `19444`（固定真实 Magpie），其余业务 API 仍走 `19080` 腾讯云 sidecar；以下步骤同时适用于公网与本机（排查助手直连步骤需在本机 18443 使用）。
+1. 打开 `https://127.0.0.1:18443/steward`（公网为 `http://101.34.207.232/steward`），或在任意页面点顶栏“工作台助手”打开右侧抽屉；抽屉保留当前页面，`Esc` 关闭，独立页与抽屉共享会话。
 2. 进入项目、问题或需求页面时范围自动跟随该项目；也可在管家顶部显式切换“整个工作台（含无项目任务）”或某个项目。存在未确认草稿时不能切换范围，避免草稿写错项目。
 3. 直接自然语言提问，例如“未解决的问题有哪些”“整个工作台里第二个项目有哪些没解决的问题”“星河的需求和问题一起看”“刚才第二项进展到哪了”；也可以直接说“记个问题/待办”。整个工作台范围内可用项目序号或名称限定项目，查询结果会展示实际范围、统计、来源与可点击原记录链接，空结果和网关/模型故障分开展示。
 4. 点开查询结果里的原记录后，抽屉仍可继续问“它现在什么状态”；焦点只传记录类型与 ID，服务端按权限解析最小标题和状态。管家在本地按轮次记最近实体与按类型区分的最近列表（问题/需求/待办/项目），隔多轮后说“刚才第二个问题”“排第二的那个需求”也不会套错类型；多候选会列出候选请你选。顶部“正在关注”上下文条可一键清除关注，也可随时切换范围。
@@ -65,7 +67,7 @@ export WORKBENCH_LEARNING_AI_TIMEOUT_SECONDS=60
 
 Mac 正式受信入口 `https://127.0.0.1:18443/` 现通过本机回环受限网关使用已配置的本地 Magpie（模型 `opendesign/deepseek-v4.1-flash-1214`），只处理 `/api/learning-plans/status` 与 `/api/learning-plans/generate`；学习计划列表、保存、完成/撤销与删除仍由腾讯云服务持久化。该网关由本机 Node 22 LaunchAgent、0600 私有 Bearer 配置与既有 18443 Caddy/19080 隧道提供，不开放公网或通用代理，也不向模型转发登录 Cookie。公网 HTTP 与云端服务仍默认未配置；部署、验证和回滚见 [`docs/local-learning-gateway.md`](docs/local-learning-gateway.md)。
 
-工作台管家复用同一份 Magpie 私有配置与受限网关思路，经 Caddy 精确路由 `/api/steward/*` 到本机 `127.0.0.1:19444` 的独立 LaunchAgent；它只负责查询规划与待确认草稿/确认写入，不接公网、不改云端制品。运行、安全边界、备份、验证与回滚见 [`docs/local-steward.md`](docs/local-steward.md)。
+工作台管家在本机 18443 复用同一份 Magpie 私有配置与受限网关思路，经 Caddy 精确路由 `/api/steward/*` 到本机 `127.0.0.1:19444` 的独立 LaunchAgent。V6 起云端也部署同一网关代码与 `/steward` 页面：systemd `personal-workbench-steward` 以 `workbench` 用户仅监听 `127.0.0.1:19444`，Caddy 仅新增精确 `/api/steward/*` 反代，模型凭据仅存云端 0600 `model-config.json`，不进入 Git、前端或日志，未新增公网端口或放宽鉴权。它只负责查询规划与待确认草稿/确认写入；云端未把 Mac `3425/8090` 暴露到云机。运行、安全边界、备份、验证与回滚见 [`docs/local-steward.md`](docs/local-steward.md) 与 [`docs/releases/2026-12-31-v6-cloud-steward.md`](docs/releases/2026-12-31-v6-cloud-steward.md)。
 
 ## 环境要求
 
@@ -154,12 +156,13 @@ export JAVA_HOME=/Users/luyan/Library/Java/JavaVirtualMachines/corretto-17.0.19/
 ## V2/V3 接口、数据表与边界
 
 - 2026-12-31 已将 **V5 精简版（含 V3/V4 本机改造）**发布到现有腾讯云正式环境：主服务与旧客户端 sidecar JAR SHA-256 `062e471575eb592893576234bb8ab95ea7c0ecaa8085ba0e4be7c5238aba3012`，前端入口 `138188d66beebbb8eb2aaf0f2c4f2e3f5696feca8d3a947872aec88215233cec`；未提交、未推送源码。正式入口为 `http://101.34.207.232/`，既有受信客户端入口为 `https://127.0.0.1:18443/`。公网 HTTP 可查看工作台真实数据，但浏览器非安全上下文不能直连 Mac 本机 `127.0.0.1:8090` 排查助手，需从 18443 受信入口使用；云端学习模型默认未配置，仍可手动建计划。完整备份、真实库基线、迁移、回滚与限制见 [`docs/releases/2026-12-31-v5-cloud.md`](docs/releases/2026-12-31-v5-cloud.md)；历史 V2 记录见 [`docs/releases/2026-12-30-v2-cloud.md`](docs/releases/2026-12-30-v2-cloud.md)。
+- 2026-12-31 已将 **V6（精简版 + 工作台管家）**发布到腾讯云正式环境：主服务与旧客户端 sidecar JAR SHA-256 `6c50f6e8cdec848a30f82442c8e3188e925d0849189567e132ffa703199d03d7`，前端入口 SHA-256 `3f5668103b39d05169e13e1e9f8967bcc5bfde1af30b340505cc0c2b2ef1211f`，公网顶部抽屉与 `/steward` 已上线并接入真实云端数据；云端管家网关仅监听 `127.0.0.1:19444`、经 `/api/steward/*` 同源暴露、复用工作台登录鉴权，模型通过 0600 私有配置接入并经真实只读查询验证。云端学习模型仍未配置，公网排查助手提示改用 `https://127.0.0.1:18443/assistant`。备份、数据基线、模型边界、验证与回滚见 [`docs/releases/2026-12-31-v6-cloud-steward.md`](docs/releases/2026-12-31-v6-cloud-steward.md)。
 - 新增表：`learning_track`（旧学习关联：任务 ID、不透明笔记标识、下一步）、`learning_plan`、`learning_plan_step`（一句话学习计划与有序步骤，独立于项目/任务/旧关联）、`tracebot_config`（仅公开 HTTPS 入口）、`issue_tracebot_record`（人工确认回填摘要、结论、会话引用、状态前后与唯一幂等键）。`SchemaMigrator` 以 `CREATE TABLE/INDEX IF NOT EXISTS` 幂等升级；`backend/src/main/resources/schema.sql` 与 `docs/sql/schema.sql` 同步；旧库升级由 `LegacySchemaMigrationTest` 验证旧收件箱与旧学习关联行保留。
 - V3 数据增量：原有 `inbox_task` 由 `SchemaMigrator` 补 `scheduled_date`、`category`、`completed_at` 三列，不改旧行；`/api/inbox` 仍返回未安排且未完成的旧记录，`/inbox` 页面入口改为重定向到 `/today?filter=unscheduled`，已安排记录按日期进 `/api/today` 独立任务分组；`POST/PUT /api/today/standalone`、`POST /api/today/standalone/{id}/complete|reopen|convert` 保持。
 - 迁移约束：`schema.sql` 不得在建列前为新列建索引，依赖迁移列的索引统一在 `SchemaMigrator` 补列后 `CREATE INDEX IF NOT EXISTS`；避免旧 SQLite 库启动时先报 `no such column`。旧库隔离升级由 `LegacySchemaMigrationTest` 验证旧收件箱行与每日计划行保持不变。
 - TraceBot：`/assistant` 为工作台内嵌原生页，直接复用本机 TraceBot 有效配置/模型/会话/SSE 接口，不弹窗；主导航直达 `/assistant` 不强制关联问题，`/assistant?issue=:id` 与旧 `/issues/:id/trace` 兼容。`GET/PUT /api/tracebot/config`、`GET /api/issues/{id}/tracebot-preview`、`POST /api/issues/{id}/tracebot/backfill`、`GET /api/issues/{id}/tracebot/records` 保留；服务端入口只保存公开 HTTPS，本机回环根地址仅存当前浏览器。`local-entry.ts` 将当前键 `workbench.assistant.localEntry.v1` 作为权威配置，默认 8090 也持久化覆盖并清理旧 V3 键；旧 `.../tracebot/` 与污染键只归一为回环 origin，子路径/公网/凭据不成为 API 根。人工回填仍需勾选确认，同幂等键同内容返回重复标记、同键异内容冲突。
 - 学习计划：`GET /api/learning-plans`、`GET /api/learning-plans/status`、`GET /api/learning-plans/{id}`、`POST /api/learning-plans/generate`、`POST /api/learning-plans`、`POST /api/learning-plans/{id}/delete`、`POST /api/learning-plans/{planId}/steps/{stepId}/complete|reopen`。生成返回预览且不落库、不创建项目/任务；保存只写 `learning_plan`/`learning_plan_step`；进度永远来自步骤 `completed_at`，撤销真实回退。模型只使用用户主动输入，密钥仅后端；旧学习关联 `GET/POST /api/learning-tracks` 等接口和任务派生进度保持。
-- 工作台管家（仅 Mac 18443 本机）：`GET /api/steward/health`、`POST /api/steward/chat`、`POST /api/steward/confirm` 由 `127.0.0.1:19444` 网关提供，固定真实 Magpie 与白名单业务 API；`/steward` 使用前端会话状态，不新增云端表。正式云端公网未部署 `/api/steward/*`；18443 其余 `/api/*`、`/uploads/*` 仍由腾讯云 V5 sidecar 承载。
+- 工作台管家（V6 已在腾讯云公网和 Mac 18443 发布）：`GET /api/steward/health`、`POST /api/steward/chat`、`POST /api/steward/confirm` 由 `127.0.0.1:19444` 网关提供，固定白名单业务 API；本机 18443 固定调用本机 Magpie 并走 19080 隧道到腾讯云 sidecar，云端由 systemd `personal-workbench-steward` 以 0600 私有配置调用可达上游并访问云端主服务 `127.0.0.1:8080`。`/steward` 使用前端会话状态，不新增云端表。Caddy 仅新增精确 `/api/steward/*` 同源反代，未新增公网端口、未改鉴权；公网 HTTP 排查助手不直连 Mac 8090，问题卡片交接会提示使用 18443。
 - 工作与搜索：需求创建支持 `statusOptionId`；需求、问题、任务关联使用可搜索选择器，不手填内部 ID；`Cmd/Ctrl+K` 与顶栏搜索在云端结果中按问题、需求、任务、项目、资源优先排序，可直达只读问题详情；原 `/requirements`、`/issues`、`/resources`、`/capabilities`、`/p/...` 及 AI MCP/CLI 契约保留。
 - 授权边界：AI 工具箱仅读取当前用户有权访问的能力公开描述、项目摘要和既有评测入口/资源摘要，不扫描未授权目录、不保存密钥、不自动安装或调用外部工具，不另造评测平台。浏览器不能读取本机 Markdown；本地正文、路径和索引只在 Mac 授权目录桥接内使用，不上传到云端。
 
@@ -174,6 +177,7 @@ export JAVA_HOME=/Users/luyan/Library/Java/JavaVirtualMachines/corretto-17.0.19/
 - 工作台管家验收（2026-12-31，未发布云端）：隔离库 + 真实本机 Magpie 浏览器回归 64 项通过，覆盖多轮指代、范围切换、跨项目隔离、草稿修改取消、显式确认、问题与待办写入互链、未安排收件箱、防重/冲突/部分失败重试、站内 `/assistant?issue=:id` 交接（无弹窗、未发真实排查消息）、断连重试、双主题、1024/390 无横向溢出与控制台错误；正式 18443 只读 27 项验收通过，云端 21 张表只读前后计数与最新时间一致、公网静态/JAR 未变、真实 8090 会话数保持 20。完整边界与回滚见 [`docs/local-steward.md`](docs/local-steward.md)。
 - 工作台管家首次试用优化（2026-12-31，未发布云端）：真实试用后修复项目序号/项目名查询丢范围、口述“确认”不执行现有草稿、点开原记录后追问“它”失去焦点、失败 Toast 遮挡抽屉输入框与窄屏新回复滚出视口；修复后隔离库 + 真实 Magpie 主流程 15 项、真实空查询、双主题 1440/1024/390 与抽屉/移动端流程全部通过；正式 18443 只读复验 27 项通过，未向真实数据送模、未写正式库、真实 8090 会话数不变。云端与 Mac 打包均未改动。
 - 管家确定性指代与上下文恢复（2026-12-31，未发布云端）：新增本地 tracker（实体 + 按类型区分列表）、prompt 显式注入与引用 ID 校验；草稿关联改走同一解析并显示目标记录与所属项目；`sessionStorage` 跨刷新/无关路由恢复范围、关注、消息与 tracker，顶部“正在关注”条可清除关注。真实 Magpie + 隔离库浏览器回归 32 项通过（隔 5 轮以上“刚才第二个问题”、它状态、草稿目标、`/today` 与 `/knowledge` 刷新后抽屉/独立页恢复、1440/390 双主题）；正式 18443 只读复验 22 项通过，正式库 21 张表计数/最新时间与 8090 会话数保持 20 不变。
+- V6 腾讯云发布验收（2026-12-31）：最终 JAR `6c50f6e8...` 与前端入口 `3f566810...` 已切换至主服务、旧客户端 sidecar 与公网静态；正式库 `integrity_check=ok`，21 张表计数与 20 个时间列最新时间与发布前基线一致，未写业务测试数据。云端管家模型 `configured=true`（`deepseek-v4.1-flash-1214`），公网真实浏览器 38 项通过（抽屉与独立页只读真实数据、项目/混合问法/空待办来源、原记录跳转与切范围会话、深色与 390px、公网 `/assistant` 引导、未配置横幅降级、无控制台/HTTP 错误）；18443 本机入口只读 22 项通过，学习与本机管家在线，真实 8090 会话数 20 不变。模型实测耗时与限制见 V6 发布记录。
 
 ## 3. 登录
 

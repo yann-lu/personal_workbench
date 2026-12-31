@@ -1,1 +1,0 @@
-import{R as n,r as o}from"./index-DKUWThAd.js";const a=n("workbenchMeta",()=>{const e=o({});function s(t,u){e.value={...e.value,[t]:u}}function r(t){return e.value[t]||""}return{setIssueTitle:s,issueTitle:r}});export{a as u};

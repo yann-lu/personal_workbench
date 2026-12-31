@@ -10,7 +10,6 @@ import {
   HttpError,
   MAGPIE_ENDPOINT,
   MAGPIE_MODEL,
-  loadMagpieAuthorization,
   parseMagpieAuthorization,
 } from './learning-gateway.mjs'
 import {
@@ -29,6 +28,8 @@ export const DEFAULT_LEDGER_PATH = path.join(
   'Library/Application Support/Personal Workbench Local/steward-ledger.json',
 )
 export const PLANNER_MODEL = MAGPIE_MODEL
+export const CLOUD_MODEL_UNCONFIGURED_MESSAGE =
+  '当前公网入口未配置模型服务，请在本机打开 https://127.0.0.1:18443/steward 使用 AI 管家；手动管理功能不受影响'
 
 const MAX_CHAT_BYTES = 64 * 1024
 const MAX_CONFIRM_BYTES = 32 * 1024
@@ -36,6 +37,7 @@ const MAGPIE_TIMEOUT_MS = 60_000
 const API_TIMEOUT_MS = 20_000
 const AUTH_TIMEOUT_MS = 5_000
 const MAX_ISSUE_PAGES = 50
+const MODEL_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/
 
 const ACTIONS = new Set([
   'query',
@@ -126,14 +128,82 @@ function isLoopback(address) {
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
 }
 
+export function validateStewardModelEndpoint(value) {
+  if (typeof value !== 'string' || value.length > 2048) {
+    throw new Error('模型端点配置无效')
+  }
+  let url
+  try {
+    url = new URL(value)
+  } catch {
+    throw new Error('模型端点配置无效')
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error('模型端点配置不能包含凭据、查询参数或片段')
+  }
+  const loopbackHost = url.hostname === '127.0.0.1'
+    || url.hostname === 'localhost'
+    || url.hostname === '[::1]'
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopbackHost)) {
+    throw new Error('模型端点仅允许 HTTPS 或本机回环 HTTP')
+  }
+  if (url.pathname !== '/v1/chat/completions') {
+    throw new Error('模型端点路径必须为 /v1/chat/completions')
+  }
+  return url.href
+}
+
+export function parseStewardModelConfig(
+  contents,
+  { defaultEndpoint = MAGPIE_ENDPOINT, defaultModel = PLANNER_MODEL } = {},
+) {
+  const authorization = parseMagpieAuthorization(contents)
+  let parsed
+  try {
+    parsed = JSON.parse(contents)
+  } catch {
+    throw new Error('模型私有配置不是有效 JSON')
+  }
+  const endpoint = parsed?.endpoint === undefined
+    ? validateStewardModelEndpoint(defaultEndpoint)
+    : validateStewardModelEndpoint(parsed.endpoint)
+  const model = parsed?.model === undefined ? defaultModel : parsed.model
+  if (typeof model !== 'string' || !MODEL_NAME_PATTERN.test(model)) {
+    throw new Error('模型名称配置无效')
+  }
+  return { authorization, endpoint, model }
+}
+
+export function loadStewardModelConfig(configPath, options = {}) {
+  const stat = fs.statSync(configPath)
+  if (!stat.isFile()) throw new Error('模型私有配置不是普通文件')
+  if ((stat.mode & 0o077) !== 0) {
+    throw new Error('模型私有配置文件权限必须仅允许当前用户读写')
+  }
+  return parseStewardModelConfig(fs.readFileSync(configPath, 'utf8'), options)
+}
+
 export function isTrustedStewardRequest(req, options = {}) {
-  const trustedOrigin = options.trustedOrigin || TRUSTED_ORIGIN
+  const configuredOrigin = options.trustedOrigin || TRUSTED_ORIGIN
   const requireProxy = options.requireProxy !== false
   if (!isLoopback(req.socket?.remoteAddress || '')) return false
+  let trustedUrl
+  try {
+    trustedUrl = new URL(configuredOrigin)
+  } catch {
+    return false
+  }
+  if (
+    (trustedUrl.protocol !== 'https:' && trustedUrl.protocol !== 'http:')
+    || trustedUrl.href !== `${trustedUrl.origin}/`
+  ) {
+    return false
+  }
+  const trustedOrigin = trustedUrl.origin
   if (requireProxy) {
-    if (req.headers['x-forwarded-proto'] !== 'https') return false
+    if (req.headers['x-forwarded-proto'] !== trustedUrl.protocol.slice(0, -1)) return false
     const forwardedHost = req.headers['x-forwarded-host'] || req.headers.host
-    if (forwardedHost !== new URL(trustedOrigin).host) return false
+    if (forwardedHost !== trustedUrl.host) return false
   }
   const secFetchSite = req.headers['sec-fetch-site']
   if (secFetchSite && secFetchSite !== 'same-origin') return false
@@ -424,13 +494,18 @@ export function extractModelJson(rawBody) {
   }
 }
 
-export async function callMagpie(messages, authorization, fetchImpl = fetch) {
+export async function callMagpie(
+  messages,
+  authorization,
+  fetchImpl = fetch,
+  { endpoint = MAGPIE_ENDPOINT, model = PLANNER_MODEL } = {},
+) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), MAGPIE_TIMEOUT_MS)
   let response
   let raw
   try {
-    response = await fetchImpl(MAGPIE_ENDPOINT, {
+    response = await fetchImpl(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -438,7 +513,7 @@ export async function callMagpie(messages, authorization, fetchImpl = fetch) {
         Authorization: authorization,
       },
       body: JSON.stringify({
-        model: PLANNER_MODEL,
+        model,
         stream: false,
         temperature: 0.15,
         max_tokens: 1400,
@@ -450,20 +525,20 @@ export async function callMagpie(messages, authorization, fetchImpl = fetch) {
     raw = await response.text()
   } catch (error) {
     if (controller.signal.aborted) {
-      throw new HttpError(504, '本机模型响应超时，请重试；你的输入已保留')
+      throw new HttpError(504, '模型响应超时，请重试；你的输入已保留')
     }
     if (error instanceof TypeError) {
-      throw new HttpError(503, '无法连接本机模型服务，请确认 Magpie 已启动；你的输入已保留')
+      throw new HttpError(503, '无法连接模型服务，请稍后重试；你的输入已保留')
     }
-    throw new HttpError(503, '本机模型服务暂时不可用，请稍后重试；你的输入已保留')
+    throw new HttpError(503, '模型服务暂时不可用，请稍后重试；你的输入已保留')
   } finally {
     clearTimeout(timer)
   }
   if (response.status === 401 || response.status === 403) {
-    throw new HttpError(502, `本机模型服务拒绝请求（HTTP ${response.status}），请检查本机模型权限；你的输入已保留`)
+    throw new HttpError(502, `模型服务拒绝请求（HTTP ${response.status}），请检查模型配置；你的输入已保留`)
   }
   if (!response.ok) {
-    throw new HttpError(502, `本机模型服务返回错误（HTTP ${response.status}），请稍后重试；你的输入已保留`)
+    throw new HttpError(502, `模型服务返回错误（HTTP ${response.status}），请稍后重试；你的输入已保留`)
   }
   return extractModelJson(raw)
 }
@@ -622,9 +697,15 @@ export function createStewardService({
   fetchImpl = fetch,
   ledger = createOperationLedger(),
   now = () => Date.now(),
+  endpoint = MAGPIE_ENDPOINT,
+  model = PLANNER_MODEL,
 } = {}) {
   if (typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) {
     throw new Error('缺少 Magpie Bearer 认证')
+  }
+  const modelEndpoint = validateStewardModelEndpoint(endpoint)
+  if (typeof model !== 'string' || !MODEL_NAME_PATTERN.test(model)) {
+    throw new Error('模型名称配置无效')
   }
   const base = apiBase.replace(/\/$/, '')
   const locks = new Map()
@@ -1808,7 +1889,7 @@ export function createStewardService({
     const plan = await callMagpie([
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: JSON.stringify(modelContext) },
-    ], authorization, fetchImpl)
+    ], authorization, fetchImpl, { endpoint: modelEndpoint, model })
     let action = ACTIONS.has(plan.action) ? plan.action : 'clarify'
     const followupCue = /进展|状态|怎么(?:样|了)|时间线|最近记录|到哪了|接下来|下一步|详情|详细/
     if (
@@ -2495,18 +2576,32 @@ export function createGatewayServer(options = {}) {
   const requireProxy = options.requireProxy !== false
   const apiBase = options.apiBase || DEFAULT_API_BASE
   const authorization = options.authorization
-  if (typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) {
+  const mode = options.mode || 'local-steward'
+  const model = options.model || PLANNER_MODEL
+  if (typeof model !== 'string' || !MODEL_NAME_PATTERN.test(model)) {
+    throw new Error('模型名称配置无效')
+  }
+  const endpoint = validateStewardModelEndpoint(options.endpoint || MAGPIE_ENDPOINT)
+  const configured = typeof authorization === 'string' && authorization.startsWith('Bearer ')
+  if (authorization !== undefined && authorization !== null && !configured) {
+    throw new Error('缺少 Magpie Bearer 认证')
+  }
+  if (!configured && options.allowUnconfigured !== true) {
     throw new Error('缺少 Magpie Bearer 认证')
   }
   const verifyToken = options.verifyToken
     || ((token) => verifyWorkbenchToken(token, apiBase, options.fetchImpl || fetch))
-  const service = options.service || createStewardService({
-    authorization,
-    apiBase,
-    fetchImpl: options.fetchImpl || fetch,
-    ledger: options.ledger || createMemoryLedger(),
-    now: options.now,
-  })
+  const service = configured
+    ? (options.service || createStewardService({
+        authorization,
+        apiBase,
+        fetchImpl: options.fetchImpl || fetch,
+        ledger: options.ledger || createMemoryLedger(),
+        now: options.now,
+        endpoint,
+        model,
+      }))
+    : null
   return http.createServer(async (req, res) => {
     try {
       if (!isTrustedStewardRequest(req, { trustedOrigin, requireProxy })) {
@@ -2531,11 +2626,20 @@ export function createGatewayServer(options = {}) {
           return
         }
         await verifyToken(token)
-        sendData(res, {
-          ready: true,
-          model: PLANNER_MODEL,
-          mode: 'local-steward',
-        })
+        sendData(res, configured
+          ? {
+              ready: true,
+              configured: true,
+              model,
+              mode,
+            }
+          : {
+              ready: false,
+              configured: false,
+              model,
+              mode,
+              message: CLOUD_MODEL_UNCONFIGURED_MESSAGE,
+            })
         return
       }
       if (pathname === '/api/steward/chat') {
@@ -2549,6 +2653,10 @@ export function createGatewayServer(options = {}) {
           return
         }
         await verifyToken(token)
+        if (!configured) {
+          sendError(res, 503, CLOUD_MODEL_UNCONFIGURED_MESSAGE)
+          return
+        }
         const body = await readJsonBody(req, MAX_CHAT_BYTES)
         sendData(res, await service.chat(token, body))
         return
@@ -2564,6 +2672,10 @@ export function createGatewayServer(options = {}) {
           return
         }
         await verifyToken(token)
+        if (!configured) {
+          sendError(res, 503, CLOUD_MODEL_UNCONFIGURED_MESSAGE)
+          return
+        }
         const body = await readJsonBody(req, MAX_CONFIRM_BYTES)
         sendData(res, await service.confirm(token, body))
         return
@@ -2575,7 +2687,7 @@ export function createGatewayServer(options = {}) {
         return
       }
       console.error(`[pwb-steward] unexpected error: ${error?.name || 'Error'}`)
-      sendError(res, 500, '本机工作台助手网关暂时不可用，请稍后重试')
+      sendError(res, 500, '工作台助手网关暂时不可用，请稍后重试')
     }
   })
 }
@@ -2599,10 +2711,22 @@ async function main() {
   const apiBase = process.env.PWB_LOCAL_STEWARD_API_BASE || DEFAULT_API_BASE
   const requireProxy = process.env.PWB_LOCAL_STEWARD_REQUIRE_PROXY !== '0'
   const ledgerPath = process.env.PWB_LOCAL_STEWARD_LEDGER || DEFAULT_LEDGER_PATH
-  const authorization = loadMagpieAuthorization(configPath)
+  const mode = process.env.PWB_LOCAL_STEWARD_MODE || 'local-steward'
+  const allowUnconfigured = process.env.PWB_LOCAL_STEWARD_ALLOW_UNCONFIGURED === '1'
+  let modelConfig = null
+  try {
+    modelConfig = loadStewardModelConfig(configPath)
+  } catch (error) {
+    if (!allowUnconfigured) throw error
+    console.warn(`[pwb-steward] model configuration unavailable (${error?.name || 'Error'})`)
+  }
   const server = await startGateway({
     port,
-    authorization,
+    authorization: modelConfig?.authorization || null,
+    endpoint: modelConfig?.endpoint || MAGPIE_ENDPOINT,
+    model: modelConfig?.model || PLANNER_MODEL,
+    mode,
+    allowUnconfigured,
     trustedOrigin,
     apiBase,
     requireProxy,

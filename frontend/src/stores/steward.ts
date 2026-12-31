@@ -6,12 +6,17 @@ import { useTodayStore } from '@/entities/today/store'
 import { getToken } from '@/shared/lib/http'
 import { workbenchApi } from '@/entities/workbench/api'
 import {
+  CLOUD_MODEL_UNCONFIGURED_MESSAGE,
   stewardApi,
   stewardErrorMessage,
   type StewardChatPayload,
   type StewardFocusRecord,
   type StewardPreviousResult,
 } from '@/features/steward/api'
+import {
+  isPublicHttpOrigin,
+  PUBLIC_HTTP_ASSISTANT_NOTICE,
+} from '@/features/assistant/entry-access'
 import {
   appendTrackerRecords,
   emptyStewardTracker,
@@ -104,6 +109,9 @@ export const useStewardStore = defineStore('steward', () => {
   const gatewayState = ref<'unknown' | 'checking' | 'online' | 'offline'>('unknown')
   const gatewayError = ref('')
   const gatewayModel = ref('')
+  const gatewayMode = ref('')
+  const gatewayUnconfigured = ref(false)
+  const handoffNotice = ref('')
   const routeScopeNotice = ref('')
   const scopeNotice = ref('')
   const lastRoute = ref('')
@@ -186,6 +194,8 @@ export const useStewardStore = defineStore('steward', () => {
     healthPromise = (async () => {
       gatewayState.value = 'checking'
       gatewayError.value = ''
+      gatewayMode.value = ''
+      gatewayUnconfigured.value = false
       const token = getToken()
       if (!token) {
         gatewayState.value = 'offline'
@@ -200,20 +210,40 @@ export const useStewardStore = defineStore('steward', () => {
           cache: 'no-store',
           signal: controller.signal,
         })
-        let body: { code?: number; message?: string; data?: { ready?: boolean; model?: string } } | null = null
+        let body: {
+          code?: number
+          message?: string
+          data?: {
+            ready?: boolean
+            configured?: boolean
+            model?: string
+            mode?: string
+            message?: string
+          }
+        } | null = null
         try {
           body = await response.json()
         } catch {
           body = null
         }
-        if (!response.ok || !body || body.code !== 0 || !body.data?.ready) {
+        if (!response.ok || !body || body.code !== 0 || !body.data) {
           if (response.status === 401) throw new Error('登录状态已失效，请重新登录')
           throw new Error(body?.message || '本机工作台助手网关未连接')
         }
         gatewayModel.value = body.data.model || ''
+        gatewayMode.value = body.data.mode || ''
+        if (body.data.configured === false || body.data.ready === false) {
+          gatewayUnconfigured.value = body.data.configured === false
+          gatewayState.value = 'offline'
+          gatewayError.value = body.data.message
+            || (gatewayUnconfigured.value ? CLOUD_MODEL_UNCONFIGURED_MESSAGE : '工作台助手网关未连接')
+          return false
+        }
         gatewayState.value = 'online'
         return true
       } catch (error) {
+        gatewayMode.value = ''
+        gatewayUnconfigured.value = false
         gatewayState.value = 'offline'
         gatewayError.value = error instanceof Error && error.message
           ? error.message
@@ -772,6 +802,20 @@ export const useStewardStore = defineStore('steward', () => {
     void router.push(href)
   }
 
+  function handoffIssue(router: Router, issueId: number): boolean {
+    if (isPublicHttpOrigin()) {
+      handoffNotice.value = PUBLIC_HTTP_ASSISTANT_NOTICE
+      return false
+    }
+    handoffNotice.value = ''
+    navigate(router, `/assistant?issue=${issueId}`)
+    return true
+  }
+
+  function clearHandoffNotice() {
+    handoffNotice.value = ''
+  }
+
   return {
     drawerOpen,
     scopeKey,
@@ -784,6 +828,9 @@ export const useStewardStore = defineStore('steward', () => {
     gatewayState,
     gatewayError,
     gatewayModel,
+    gatewayMode,
+    gatewayUnconfigured,
+    handoffNotice,
     routeScopeNotice,
     scopeNotice,
     returnPath,
@@ -806,5 +853,7 @@ export const useStewardStore = defineStore('steward', () => {
     confirmDraft,
     clearFocus,
     navigate,
+    handoffIssue,
+    clearHandoffNotice,
   }
 })

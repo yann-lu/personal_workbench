@@ -38,9 +38,13 @@ const busy = computed(() => (
 ))
 const composerDisabled = computed(() => store.gatewayState !== 'online' || busy.value)
 const connectionText = computed(() => {
-  if (store.gatewayState === 'online') return `本机模型 · ${store.gatewayModel || '受信网关'}`
-  if (store.gatewayState === 'checking') return '正在检查本机通道…'
-  if (store.gatewayState === 'offline') return '本机通道未连接'
+  if (store.gatewayState === 'online') {
+    const prefix = store.gatewayMode === 'cloud-steward' ? '云端模型' : '本机模型'
+    return `${prefix} · ${store.gatewayModel || '受信网关'}`
+  }
+  if (store.gatewayState === 'checking') return '正在检查模型通道…'
+  if (store.gatewayUnconfigured) return '模型服务未配置'
+  if (store.gatewayState === 'offline') return '模型通道未连接'
   return '本机受限助手'
 })
 
@@ -52,8 +56,9 @@ const quickPrompts = computed(() => [
 ])
 
 const placeholder = computed(() => {
+  if (store.gatewayUnconfigured) return '请在本机打开 https://127.0.0.1:18443/steward 使用 AI 管家'
   if (store.gatewayState === 'offline') return '本机工作台助手未连接，请先重试连接'
-  if (store.gatewayState !== 'online') return '正在检查本机工作台助手连接…'
+  if (store.gatewayState !== 'online') return '正在检查工作台助手连接…'
   return '问当前范围，或说“记个问题：…”“明天跟进第二个”'
 })
 
@@ -140,7 +145,11 @@ function openFocusRecord(): void {
 }
 
 function handoffIssue(issue: StewardCard): void {
-  store.navigate(router, `/assistant?issue=${issue.id}`)
+  store.handoffIssue(router, issue.id)
+}
+
+function handoffIssueById(issueId: number): void {
+  store.handoffIssue(router, issueId)
 }
 
 function issueCards(message: StewardMessage): StewardCard[] {
@@ -294,8 +303,26 @@ watch(
         <X :size="13" />
       </button>
     </p>
+    <p v-if="store.handoffNotice" class="st-banner st-banner-warn" role="status">
+      <AlertTriangle :size="15" />
+      <span>{{ store.handoffNotice }}</span>
+      <button type="button" aria-label="关闭提示" @click="store.clearHandoffNotice()">
+        <X :size="13" />
+      </button>
+    </p>
 
-    <div v-if="store.gatewayState === 'offline'" class="st-offline" role="alert">
+    <div
+      v-if="store.gatewayState === 'offline' && store.gatewayUnconfigured"
+      class="st-banner st-banner-warn"
+      role="status"
+    >
+      <AlertTriangle :size="15" />
+      <span>{{ store.gatewayError }}</span>
+      <button type="button" aria-label="重新检查模型配置" @click="store.checkGateway()">
+        <RefreshCw :size="13" />
+      </button>
+    </div>
+    <div v-else-if="store.gatewayState === 'offline'" class="st-offline" role="alert">
       <span>
         <AlertTriangle :size="16" />
         <span>
@@ -407,7 +434,7 @@ watch(
                 <button
                   type="button"
                   class="st-btn st-btn-primary"
-                  @click="store.navigate(router, message.response!.handoff!.href)"
+                  @click="handoffIssueById(message.response!.handoff!.issueId)"
                 >
                   <Sparkles :size="14" />在排查助手中打开
                 </button>

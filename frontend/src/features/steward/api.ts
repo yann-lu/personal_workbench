@@ -55,6 +55,9 @@ export interface StewardConfirmPayload {
   }
 }
 
+export const CLOUD_MODEL_UNCONFIGURED_MESSAGE =
+  '当前公网入口未配置模型服务，请在本机打开 https://127.0.0.1:18443/steward 使用 AI 管家；手动管理功能不受影响'
+
 export function stewardErrorMessage(error: unknown): string {
   if (isAxiosError(error)) {
     const body = error.response?.data as { message?: string } | undefined

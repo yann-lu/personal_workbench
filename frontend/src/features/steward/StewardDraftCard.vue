@@ -320,7 +320,7 @@ watch(
         <button
           type="button"
           class="st-btn st-btn-primary"
-          @click="store.navigate(router, `/assistant?issue=${state.result!.record.id}`)"
+          @click="store.handoffIssue(router, state.result!.record.id)"
         >
           <Sparkles :size="14" />交给排查助手
         </button>
