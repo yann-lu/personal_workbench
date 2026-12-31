@@ -57,6 +57,23 @@ const placeholder = computed(() => {
   return '问当前范围，或说“记个问题：…”“明天跟进第二个”'
 })
 
+const focusKindLabel = computed(() => {
+  const kind = store.focusContext?.kind
+  const map: Record<string, string> = {
+    issue: '问题',
+    requirement: '需求',
+    task: '任务',
+    standalone: '待办',
+    project: '项目',
+  }
+  return kind ? map[kind] || kind : ''
+})
+const focusTitle = computed(() => {
+  const focus = store.focusContext
+  if (!focus) return ''
+  return focus.title || `${focusKindLabel.value} #${focus.id}`
+})
+
 function kindLabel(kind: string): string {
   const map: Record<string, string> = {
     issue: '问题',
@@ -114,6 +131,12 @@ async function sendPrompt(text: string): Promise<void> {
 
 function openRecord(card: StewardCard): void {
   store.navigate(router, card.href, card)
+}
+
+function openFocusRecord(): void {
+  const focus = store.focusContext
+  if (!focus?.href) return
+  store.navigate(router, focus.href, focus)
 }
 
 function handoffIssue(issue: StewardCard): void {
@@ -217,7 +240,7 @@ watch(
     </header>
 
     <div class="st-scope-bar">
-      <label for="steward-scope">当前范围</label>
+      <label for="steward-scope">当前范围：</label>
       <select
         id="steward-scope"
         :value="store.scopeKey"
@@ -233,6 +256,33 @@ watch(
         </option>
       </select>
       <span class="st-scope-hint">{{ store.scopeProjectId !== null ? '只查本项目' : '含无项目任务' }}</span>
+    </div>
+    <div
+      v-if="store.focusContext"
+      class="st-focus-bar"
+      role="status"
+      aria-live="polite"
+    >
+      <span class="st-focus-label">正在关注</span>
+      <button
+        v-if="store.focusContext.href"
+        type="button"
+        class="st-focus-link"
+        :title="`打开${focusKindLabel}「${focusTitle}」`"
+        @click="openFocusRecord"
+      >
+        <span>{{ focusKindLabel }}「{{ focusTitle }}」</span>
+        <ChevronRight :size="13" />
+      </button>
+      <strong v-else class="st-focus-static">{{ focusKindLabel }}「{{ focusTitle }}」</strong>
+      <button
+        type="button"
+        class="st-focus-clear"
+        aria-label="清除当前关注记录"
+        @click="store.clearFocus()"
+      >
+        清除关注
+      </button>
     </div>
 
     <p v-if="store.routeScopeNotice" class="st-banner st-banner-warn" role="status">
@@ -531,6 +581,7 @@ watch(
 .st-scope-bar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-height: 42px;
@@ -546,6 +597,7 @@ watch(
 }
 .st-scope-bar select {
   min-width: 0;
+  flex: 1 1 150px;
   max-width: 280px;
   height: 28px;
   padding: 0 24px 0 8px;
@@ -561,6 +613,62 @@ watch(
   color: var(--text-faint);
   font-size: 10.5px;
   white-space: nowrap;
+}
+.st-focus-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 7px;
+  min-height: 34px;
+  padding: 5px 14px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-surface));
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.st-focus-label {
+  flex: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.st-focus-link,
+.st-focus-static {
+  min-width: 0;
+  color: var(--text-strong);
+  font-size: 11px;
+  font-weight: 600;
+}
+.st-focus-link {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 1px;
+  padding: 2px 3px;
+  border-radius: 5px;
+}
+.st-focus-link:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.st-focus-link span,
+.st-focus-static {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-focus-clear {
+  flex: none;
+  margin-left: auto;
+  padding: 3px 5px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.st-focus-clear:hover {
+  color: var(--text-strong);
+  text-decoration: underline;
 }
 .st-banner {
   display: flex;
@@ -1031,6 +1139,9 @@ watch(
 .st-page .st-scope-bar {
   padding-inline: 20px;
 }
+.st-page .st-focus-bar {
+  padding-inline: 20px;
+}
 .st-page .st-log {
   padding: 24px 28px 14px;
 }
@@ -1053,6 +1164,9 @@ watch(
     padding-inline: 12px;
   }
   .st-scope-bar {
+    padding-inline: 12px;
+  }
+  .st-focus-bar {
     padding-inline: 12px;
   }
   .st-scope-hint {
@@ -1084,6 +1198,7 @@ watch(
   }
   .st-page .st-header,
   .st-page .st-scope-bar,
+  .st-page .st-focus-bar,
   .st-page .st-composer {
     padding-inline: 12px;
   }

@@ -24,6 +24,15 @@
 - 对话与确认请求标记 `silentError`，失败提示留在页面内或草稿卡片上并保留重试，不叠加右下角全局 Toast 遮挡抽屉输入框（`frontend/src/shared/lib/http.ts:4-8`、`:72-79`、`frontend/src/features/steward/api.ts:68-84`）。
 - 问题卡片可显式“交给排查助手”，只站内跳到 `/assistant?issue=:id`；仍由用户确认脱敏摘要并主动发送，仍保留人工确认回填，管家不自动发消息或写入排查结果（`frontend/src/features/steward/StewardConversation.vue:113-115`、`:339-364`、`scripts/local/steward-gateway.mjs:1566-1594`）。
 
+## 本地确定性指代与上下文恢复（2026-12-31）
+
+- 网关每轮由 `scripts/local/steward-reference.mjs` 维护版本化 tracker：按时间记录最近提及的 `project/issue/requirement/task/standalone` 实体（id、标题、所属项目、来源轮次）与按类型区分的最近列表（`mixed/issue/requirement/todo/project`）；上限 24 个实体、8 个列表、每列表 12 项，标题 60 字、项目名 30 字，旧字段白名单校验拒绝超限或跨轮数据。
+- 本地解析“刚才那个 / 那个问题 / 它 / 第二个 / 排第二的那个 / 第3个 / 最后一个 / 上一个 / 第一个”等指代：序号优先映射到对应类型最近列表，名词映射到最近同类型实体或焦点；问题序号不会套到需求或待办列表。类型不匹配、越界、无实体或无候选时直接给出明确提示；多候选歧义列出最多 3 条候选让用户用一句话选择，不交给模型猜。项目范围内“这个项目”解析为当前范围项目，整个工作台范围不猜测（`scripts/local/steward-reference.mjs:32-43`、`:374-430`、`:538-707`）。
+- 模型 prompt 显式注入 `modelContext.tracker`（最近实体与列表摘要）与 `modelContext.resolvedReference`（本地解析结果），保留 `focusRecord`、`previousResults` 兼容；模型返回的 `reference.id`、`relatedId` 必须来自真实查询、焦点、草稿或本地解析集合，否则网关拒绝（`scripts/local/steward-gateway.mjs:94-103`、`:1680-1716`、`:1793-1804`、`:1860-1876`）。
+- 新增草稿的关联目标走同一套本地解析；草稿卡片显示“确认后将关联到 问题「…」 / 所属项目：… / 查看原记录”，确认前即可核对目标，确认后只更新被指代问题的时间线，不会写错同名跨项目记录（`frontend/src/features/steward/StewardDraftCard.vue:425-446`、`scripts/local/steward-gateway.mjs:1226-1338`）。
+- 前端 `frontend/src/stores/steward.ts` 将 `scopeKey/sessions/drafts/trackers/focus` 持久化在 `sessionStorage`（不含 token）；刷新或落在 `/today`、`/knowledge` 等无关路由后再回到 `/steward` 或打开顶栏抽屉时，自动恢复范围、正在关注记录、会话消息与 tracker 列表，可直接继续“它/刚才第二个问题”。轻量上下文条显示“正在关注 问题「…」”并支持一键“清除关注”；范围选择器保留切换整个工作台/项目，切到其他项目会清掉不属于该范围的关注（`frontend/src/features/steward/context-state.ts:37-72`、`:233-263`、`frontend/src/stores/steward.ts:140-152`、`:340-405`、`frontend/src/features/steward/StewardConversation.vue:257-284`）。
+- 验证（2026-12-31）：`node --test scripts/local/steward-reference.test.mjs` 8 项、`scripts/local/steward-gateway.test.mjs` 16 项、`scripts/local/learning-gateway.test.mjs` 11 项全部通过；前端 `npm test` 19 项、`npm run build` 通过。隔离临时库（`19873/19882/19893`，虚构数据）+ 真实本机 Magpie + 真实浏览器 32 项通过：隔 5 轮以上交叉问需求/待办/不同项目后“刚才第二个问题”仍命中项目 B 问题列表第 2 项；“它现在什么状态”准确；草稿关联显示并确认写入到正确项目的问题（同名跨项目问题时间线不变，`#6` 0→1、同名 `#2` 不变）；`/today`、`/knowledge` 刷新后打开抽屉与回到 `/steward` 保持范围、关注、会话消息，且可用恢复的 tracker 直接按“刚才第二个问题”继续；1440/390 双主题与抽屉无横向溢出，上下文条可换行，控制台/HTTP 错误为零。正式 `https://127.0.0.1:18443/` 只读复验 22 项通过；正式云端 21 张表只读前后计数与最新时间一致，真实 8090 会话数保持 20，未向真实业务数据送模或发送排查消息。
+
 ## 本机路由、运行与依赖
 
 - 本机 Caddy（`dist/personal-workbench-1.0.0-macos-20261221/config/desktop-https/Caddyfile:5-26`）精确分流：
@@ -67,7 +76,7 @@ ps -p "$PID" -o command=
 
 ## 验证记录
 
-- 构建与单测：`frontend` 的 `npm run build` 通过、`npm test` 15 项通过；`node --test scripts/local/learning-gateway.test.mjs scripts/local/steward-gateway.test.mjs` 共 22 项通过（学习 11、管家 11，新增项目索引/范围与 `focusRecord` 校验用例）。
+- 构建与单测（更新至 2026-12-31）：`frontend` 的 `npm run build` 通过、`npm test` 19 项通过（含 `steward-context-state` 跨路由恢复与 tracker 追加）；`node --test scripts/local/learning-gateway.test.mjs scripts/local/steward-gateway.test.mjs scripts/local/steward-reference.test.mjs` 共 35 项通过（学习 11、管家 16、本地指代追踪 8，含隔 5 轮以上序号指代、跨类型拒绝、歧义候选、草稿关联目标、伪造引用 ID 拒绝）。
 - 2026-12-31 首次使用者试用与优化（隔离库 + 真实本机 Magpie）：修复前真实复现了项目序号/项目名查询丢失范围、口述“确认”不执行现有草稿、点开原记录后追问“它”失去指代、失败 Toast 遮挡抽屉输入框、390px 新回复滚出视口等问题；修复后主流程 15 项、真实空查询 1 项、1440/1024/390 双主题与抽屉/移动端新建流程均通过，控制台无错误、无横向溢出。正式 18443 再次完成 27 项只读验收，仍不向真实业务数据送模、不写业务记录。
 - 隔离真实 Magpie 回归（临时 SQLite、独立端口 `19973/19982/19993`、虚构数据、真实本机 Magpie，未触发付费云模型）：64 项通过，覆盖自然语言查询与多轮“第二个进展到哪了”→“明天跟进”、范围切换/防跨项目串话、草稿编辑/取消/显式确认、新问题与待办、关联问题时间线、未安排收件箱、重复确认防重与冲突、部分失败重试、断连/重连与失败重试、站内交接 `/assistant?issue=:id`（无弹窗、未发真实排查消息）、双主题、1024/390 布局和无控制台错误。
 - 正式受信入口只读验收（`https://127.0.0.1:18443/`，真实云端数据）：27 项通过，确认首页真实加载且无新增管家卡片、顶栏抽屉与 `/steward` 在线可用、五入口页面加载、学习状态已配置且模型正确、`/assistant` 可加载 20 条历史会话、深色与 390px 无横向溢出、无控制台错误；真实 8090 会话数保持 20，未发送消息。云端正式库 21 张表只读前后计数与最新时间完全一致；公网 index 仍为 `138188d6...`、主/sidecar JAR 仍为 `062e4715...`、公网管家接口 401，未部署云端。
@@ -77,5 +86,5 @@ ps -p "$PID" -o command=
 
 - 云端未发布管家；公网入口只看到既有 V5，云端不提供管家网关。正式 18443 上的管家用于只读验收，真实业务记录未送入模型；完整写入与多轮语义覆盖在隔离库用虚构数据验证。
 - 真实 Magpie 的意图规划存在模型随机性；已用多轮真实请求验证提示词和规则，后续更换模型或服务不可达时可能需重新验收，页面会如实提示失败而非伪造结果。
-- 打开原记录后的继续追问依赖当前详情路由或本次从管家点击的焦点；刷新到无关联上下文的普通页面后需要重新说明对象或回到管家结果点击。复杂跨项目指代仍需在范围选择器中明确切换，服务端会拒绝越权查询而不是静默返回其他项目数据。
+- 本地 tracker 与范围/关注仅持久化在当前标签页 `sessionStorage`，关闭标签或换浏览器不保留；单个最近列表最多记 12 项、最多保留 8 个列表与 24 个实体，被截断的更早序号会明确提示重新查询。指代解析覆盖常见序号/名词/代词模式，复杂语义仍由真实模型做最终规划；跨项目指代仍受当前范围约束，需要在范围选择器显式切换，服务端会拒绝越权查询而不是静默返回其他项目数据。
 - 重新安装 Mac 客户端包或运行 `setup-desktop-https.sh` 可能覆盖本机 Caddy 路由；需重新保留学习与管家精确路由及对应 LaunchAgent。未恢复 Electron 打包，未提交或推送源码，未修改真实 Magpie、云端数据或 8090 服务。

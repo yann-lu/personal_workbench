@@ -422,9 +422,28 @@ watch(
       <div class="st-draft-body">
         <h4>{{ draft.title }}</h4>
         <p v-if="draft.details" class="st-draft-details">{{ draft.details }}</p>
+        <div v-if="draft.related" class="st-draft-related" aria-label="草稿关联目标">
+          <div class="st-draft-related-copy">
+            <span>确认后将关联到</span>
+            <strong>{{ cardKindLabel(draft.related.kind) }}「{{ draft.related.title }}」</strong>
+            <small>所属项目：{{ draft.projectName || '未归属项目（独立）' }}</small>
+          </div>
+          <button
+            type="button"
+            class="st-draft-related-link"
+            :title="`查看原${cardKindLabel(draft.related.kind)}`"
+            @click="store.navigate(router, draft.related!.href, {
+              ...draft.related!,
+              projectId: draft.projectId,
+              projectName: draft.projectName,
+            })"
+          >
+            查看原记录
+            <ChevronRight :size="13" />
+          </button>
+        </div>
         <div class="st-draft-meta">
           <span>{{ draft.projectName || '不归属项目（独立）' }}</span>
-          <span v-if="draft.related">关联 {{ cardKindLabel(draft.related.kind) }} · {{ draft.related.title }}</span>
           <span v-if="isTodo">{{ dueLabel }}</span>
           <span v-if="categoryLabel">{{ categoryLabel }}</span>
         </div>
@@ -544,6 +563,48 @@ watch(
   font-weight: 650;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+.st-draft-related {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 7px;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+.st-draft-related-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.st-draft-related-copy span,
+.st-draft-related-copy small {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+.st-draft-related-copy strong {
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.st-draft-related-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 5px;
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.st-draft-related-link:hover {
+  text-decoration: underline;
 }
 .st-draft-details {
   margin: 0 0 7px;

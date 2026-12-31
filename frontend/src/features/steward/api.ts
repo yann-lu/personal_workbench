@@ -4,6 +4,7 @@ import type { ApiEnvelope } from '@/shared/types'
 import type {
   StewardChatResponse,
   StewardConfirmResponse,
+  StewardTracker,
 } from './types'
 
 export interface StewardHistoryItem {
@@ -27,6 +28,7 @@ export interface StewardChatPayload {
   history: StewardHistoryItem[]
   previousResults: StewardPreviousResult[]
   focusRecord: StewardFocusRecord | null
+  tracker: StewardTracker
   activeDraft: {
     draftId: string
     kind: 'issue' | 'todo'

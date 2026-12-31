@@ -454,6 +454,7 @@ test('聊天输入仅允许白名单字段与受限长度', () => {
       history: [{ role: 'user', text: '你好' }],
       focusRecord: null,
       activeDraft: null,
+      tracker: { version: 1, turn: 0, entities: [], lists: [] },
     },
   )
   assert.throws(() => validateChatInput({ input: 'x', scope: { projectId: null }, url: 'https://evil' }), /不支持的字段/)
@@ -616,6 +617,8 @@ test('多轮指代读取时间线，并把“明天跟进”生成带关联和�
     id: 201,
     title: '会员卡汇总缺少优惠金额（虚构）',
     href: '/issues/201',
+    projectId: 1,
+    projectName: '会员中心（虚构）',
   })
   assert.equal(drafted.draft.projectId, 1)
   assert.equal(backend.state.tasks[1].length, 2)
@@ -669,6 +672,7 @@ test('显式确认才写入：项目待办与问题建立真实关联，重复�
   const draftResp = await service.chat('test-token', {
     input: '准备待办',
     scope: { projectId: 1 },
+    focusRecord: { kind: 'issue', id: 201 },
   })
   draftId = draftResp.draft.draftId
   assert.equal(backend.state.tasks[1].length, 2, '草稿阶段不写任务')
@@ -962,4 +966,247 @@ test('从原记录继续追问时把当前记录上下文交给模型并仍按�
     /需要先指定一条记录/,
   )
   assert.equal(seenFocus, null)
+})
+
+test('本地按记录类型选择最近列表，不把问题序号套到需求上', async () => {
+  const backend = createMockBackend()
+  backend.state.requirements.push({
+    ...backend.state.requirements[0],
+    taskId: 102,
+    title: '退款字段说明（虚构）',
+    nextStep: '补充状态码说明',
+  })
+  const contexts = []
+  let plannerCalls = 0
+  const service = createStewardService({
+    authorization: 'Bearer test-secret',
+    fetchImpl: backend.createFetch((context) => {
+      plannerCalls += 1
+      contexts.push(context)
+      if (context.userInput.includes('需求')) {
+        return { action: 'query', query: { kind: 'requirements' } }
+      }
+      if (context.userInput.includes('未解决')) {
+        return { action: 'query', query: { kind: 'issues', status: 'open' } }
+      }
+      return {
+        action: 'timeline',
+        reference: { kind: 'requirement', id: 101 },
+      }
+    }),
+    ledger: { get() { return null }, set() {}, remove() {} },
+    now: () => Date.parse('2026-12-31T10:00:00+08:00'),
+  })
+  const issues = await service.chat('test-token', {
+    input: '有哪些未解决问题',
+    scope: { projectId: null },
+  })
+  assert.deepEqual(issues.cards.map((card) => card.id), [201, 202])
+  const callsBeforeMismatch = plannerCalls
+  const mismatch = await service.chat('test-token', {
+    input: '第二个需求现在什么状态',
+    scope: { projectId: null },
+    tracker: issues.tracker,
+  })
+  assert.equal(plannerCalls, callsBeforeMismatch, '跨类型无对应列表时由本地直接提示，不让模型猜')
+  assert.equal(mismatch.mode, 'reply')
+  assert.match(mismatch.reply, /没有需求记录/)
+
+  const requirements = await service.chat('test-token', {
+    input: '有哪些需求',
+    scope: { projectId: null },
+    tracker: issues.tracker,
+  })
+  assert.equal(requirements.cards.length, 2)
+  const timeline = await service.chat('test-token', {
+    input: '刚才第二个问题进展到哪了',
+    scope: { projectId: null },
+    tracker: requirements.tracker,
+  })
+  assert.equal(timeline.mode, 'timeline')
+  assert.equal(timeline.cards[0].id, 202)
+  assert.equal(timeline.focus.id, 202)
+  const finalContext = contexts.at(-1)
+  assert.equal(finalContext.resolvedReference.candidate.id, 202)
+  assert.equal(finalContext.resolvedReference.listId, issues.tracker.lists.at(-1).listId)
+  assert.equal(finalContext.tracker.lists.some((list) => list.kind === 'issue'), true)
+  assert.equal(finalContext.tracker.lists.some((list) => list.kind === 'requirement'), true)
+})
+
+test('隔五轮以上交叉查询后仍能按类型恢复第二个问题的指代', async () => {
+  const backend = createMockBackend()
+  const service = createStewardService({
+    authorization: 'Bearer test-secret',
+    fetchImpl: backend.createFetch((context) => {
+      const input = context.userInput
+      if (input.includes('未解决')) {
+        return { action: 'query', query: { kind: 'issues', status: 'open' } }
+      }
+      if (input.includes('需求')) {
+        return { action: 'query', query: { kind: 'requirements' } }
+      }
+      if (input.includes('项目')) {
+        return { action: 'query', query: { kind: 'projects' } }
+      }
+      if (input.includes('待办')) {
+        return { action: 'query', query: { kind: 'tasks', window: 'all' } }
+      }
+      return { action: 'query', query: { kind: 'requirements' } }
+    }),
+    ledger: { get() { return null }, set() {}, remove() {} },
+    now: () => Date.parse('2026-12-31T10:00:00+08:00'),
+  })
+  let tracker = undefined
+  let result = await service.chat('test-token', {
+    input: '查未解决问题',
+    scope: { projectId: null },
+    tracker,
+  })
+  tracker = result.tracker
+  for (const query of ['有哪些需求', '今天有哪些待办', '有哪些项目', '再查需求', '全部待办', '再看需求']) {
+    result = await service.chat('test-token', {
+      input: query,
+      scope: { projectId: null },
+      tracker,
+    })
+    tracker = result.tracker
+  }
+  assert.ok(tracker.turn >= 7)
+  assert.equal(tracker.lists.some((list) => list.kind === 'issue' && list.items[1]?.id === 202), true)
+  const followup = await service.chat('test-token', {
+    input: '刚才第二个问题进展到哪了',
+    scope: { projectId: null },
+    tracker,
+  })
+  assert.equal(followup.mode, 'timeline')
+  assert.equal(followup.cards[0].id, 202)
+  assert.match(followup.reply, /退款汇总重复计数/)
+})
+
+test('跨类型多候选不猜测，返回候选并可用序号继续选择', async () => {
+  const backend = createMockBackend()
+  let plannerCalls = 0
+  const service = createStewardService({
+    authorization: 'Bearer test-secret',
+    fetchImpl: backend.createFetch(() => {
+      plannerCalls += 1
+      return { action: 'query', query: { kind: 'issues', status: 'open' } }
+    }),
+    ledger: { get() { return null }, set() {}, remove() {} },
+    now: () => Date.parse('2026-12-31T10:00:00+08:00'),
+  })
+  const ambiguousTracker = {
+    version: 1,
+    turn: 4,
+    entities: [
+      { kind: 'issue', id: 201, title: '会员卡问题（虚构）', projectId: 1, projectName: '会员中心（虚构）', sourceTurn: 4 },
+      { kind: 'requirement', id: 101, title: '会员卡需求（虚构）', projectId: 1, projectName: '会员中心（虚构）', sourceTurn: 4 },
+    ],
+    lists: [],
+  }
+  const ambiguous = await service.chat('test-token', {
+    input: '它现在什么状态',
+    scope: { projectId: 1 },
+    tracker: ambiguousTracker,
+  })
+  assert.equal(plannerCalls, 0)
+  assert.equal(ambiguous.mode, 'reply')
+  assert.equal(ambiguous.candidates.length, 2)
+  assert.match(ambiguous.reply, /可能指多条记录/)
+  assert.equal(ambiguous.tracker.lists.at(-1).label, '待选择的候选记录')
+  const chosen = await service.chat('test-token', {
+    input: '第1个现在什么状态',
+    scope: { projectId: 1 },
+    tracker: ambiguous.tracker,
+  })
+  assert.equal(chosen.mode, 'timeline')
+  assert.equal(chosen.cards[0].id, 201)
+})
+
+test('草稿关联“刚才第二个问题”使用本地目标并只更新该问题时间线', async () => {
+  const backend = createMockBackend()
+  const seen = []
+  const service = createStewardService({
+    authorization: 'Bearer test-secret',
+    fetchImpl: backend.createFetch((context) => {
+      seen.push(context)
+      if (context.userInput.includes('未解决')) {
+        return { action: 'query', query: { kind: 'issues', status: 'open' } }
+      }
+      return {
+        action: 'draft_todo',
+        draft: {
+          kind: 'todo',
+          title: '明天跟进测试退款汇总',
+          relatedKind: 'issue',
+          relatedId: 201,
+          dueDate: 'tomorrow',
+          category: 'followup',
+        },
+      }
+    }),
+    ledger: (() => {
+      const memory = new Map()
+      return {
+        get(key) { return memory.get(key) || null },
+        set(key, value) { memory.set(key, JSON.parse(JSON.stringify(value))) },
+        remove(key) { memory.delete(key) },
+      }
+    })(),
+    now: () => Date.parse('2026-12-31T10:00:00+08:00'),
+  })
+  const issues = await service.chat('test-token', {
+    input: '查未解决问题',
+    scope: { projectId: null },
+  })
+  const drafted = await service.chat('test-token', {
+    input: '给刚才第二个问题记一个明天跟进测试的待办',
+    scope: { projectId: null },
+    tracker: issues.tracker,
+  })
+  assert.equal(drafted.mode, 'draft')
+  assert.equal(seen.at(-1).resolvedReference.candidate.id, 202)
+  assert.equal(drafted.draft.related.id, 202)
+  assert.equal(drafted.draft.related.title, '退款汇总重复计数（虚构）')
+  assert.equal(drafted.draft.dueDate, '2027-01-01')
+  assert.equal(drafted.draft.related.projectId, null)
+
+  const issue201Before = backend.state.issues.find((item) => item.id === 201).timeline.length
+  const issue202Before = backend.state.issues.find((item) => item.id === 202).timeline.length
+  const confirmed = await service.confirm('test-token', {
+    draftId: drafted.draft.draftId,
+    scope: { projectId: null },
+    draft: {
+      kind: drafted.draft.kind,
+      title: drafted.draft.title,
+      details: drafted.draft.details,
+      projectId: drafted.draft.projectId,
+      related: { kind: drafted.draft.related.kind, id: drafted.draft.related.id },
+      dueDate: drafted.draft.dueDate,
+      category: drafted.draft.category,
+    },
+  })
+  assert.equal(confirmed.duplicate, false)
+  assert.equal(backend.state.issues.find((item) => item.id === 201).timeline.length, issue201Before)
+  assert.equal(backend.state.issues.find((item) => item.id === 202).timeline.length, issue202Before + 1)
+})
+
+test('模型引用的记录不在真实查询、关注或本地解析结果中时拒绝', async () => {
+  const backend = createMockBackend()
+  const service = createStewardService({
+    authorization: 'Bearer test-secret',
+    fetchImpl: backend.createFetch(() => ({
+      action: 'handoff_tracebot',
+      reference: { kind: 'issue', id: 201 },
+    })),
+    ledger: { get() { return null }, set() {}, remove() {} },
+    now: () => Date.parse('2026-12-31T10:00:00+08:00'),
+  })
+  await assert.rejects(
+    service.chat('test-token', {
+      input: '把这个交给排查助手',
+      scope: { projectId: null },
+    }),
+    (error) => error.status === 400 && /不在最近查询/.test(error.message),
+  )
 })

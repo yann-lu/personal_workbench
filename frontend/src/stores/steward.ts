@@ -12,24 +12,30 @@ import {
   type StewardFocusRecord,
   type StewardPreviousResult,
 } from '@/features/steward/api'
+import {
+  appendTrackerRecords,
+  emptyStewardTracker,
+  focusBelongsToScope,
+  isContextNeutralRoute,
+  latestTrackerPreviousRefs,
+  loadStewardPersisted,
+  normalizeFocusContext,
+  normalizeStewardTracker,
+  STEWARD_STORAGE_KEY,
+  WORKSPACE_KEY,
+} from '@/features/steward/context-state'
 import type {
   StewardCard,
   StewardChatResponse,
   StewardConfirmResponse,
   StewardDraft,
   StewardDraftState,
+  StewardFocusContext,
   StewardMessage,
   StewardScopeSession,
+  StewardTracker,
+  StewardTrackedListItem,
 } from '@/features/steward/types'
-
-const STORAGE_KEY = 'workbench.steward.state.v1'
-const WORKSPACE_KEY = 'workspace'
-
-interface PersistedState {
-  scopeKey: string
-  sessions: Record<string, StewardScopeSession>
-  drafts: Record<string, StewardDraftState>
-}
 
 function newId(prefix: string): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return `${prefix}-${crypto.randomUUID()}`
@@ -38,56 +44,6 @@ function newId(prefix: string): string {
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
-}
-
-function loadPersisted(): PersistedState {
-  const empty: PersistedState = { scopeKey: WORKSPACE_KEY, sessions: {}, drafts: {} }
-  try {
-    const raw = sessionStorage.getItem(STORAGE_KEY)
-    if (!raw) return empty
-    const parsed = JSON.parse(raw) as Partial<PersistedState>
-    const sessions: Record<string, StewardScopeSession> = {}
-    if (parsed.sessions && typeof parsed.sessions === 'object') {
-      for (const [key, session] of Object.entries(parsed.sessions)) {
-        if (!session || !Array.isArray(session.messages)) continue
-        const messages = session.messages
-          .filter((message) => message && (message.role === 'user' || message.role === 'assistant'))
-          .map((message) => {
-            if (message.status === 'loading' && message.role === 'assistant') {
-              return {
-                ...message,
-                status: 'error' as const,
-                error: '上次请求在刷新时中断，请重试。',
-              }
-            }
-            return message
-          })
-        sessions[key] = { messages }
-      }
-    }
-    const drafts: Record<string, StewardDraftState> = {}
-    if (parsed.drafts && typeof parsed.drafts === 'object') {
-      for (const [key, state] of Object.entries(parsed.drafts)) {
-        if (!state || !state.draft) continue
-        if (state.status === 'confirming') {
-          drafts[key] = {
-            ...state,
-            status: 'failed',
-            attempted: true,
-            error: '上次确认被页面刷新中断。请先重试，系统不会重复写入；或取消草稿。',
-          }
-        } else {
-          drafts[key] = state
-        }
-      }
-    }
-    const scopeKey = typeof parsed.scopeKey === 'string' && parsed.scopeKey
-      ? parsed.scopeKey
-      : WORKSPACE_KEY
-    return { scopeKey, sessions, drafts }
-  } catch {
-    return empty
-  }
 }
 
 function scopeProjectIdOf(scopeKey: string): number | null {
@@ -107,6 +63,16 @@ function prevResultKinds(cards: StewardCard[]): StewardPreviousResult[] {
     .map((card) => ({ kind: card.kind as StewardPreviousResult['kind'], id: card.id }))
 }
 
+function trackedItemFromCard(card: StewardCard, projectName?: string | null): StewardTrackedListItem {
+  return {
+    kind: card.kind,
+    id: card.id,
+    title: card.title.slice(0, 60),
+    projectId: card.projectId ?? null,
+    projectName: projectName || null,
+  }
+}
+
 function errorSuggestsOffline(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false
   const candidate = error as { response?: unknown; code?: string }
@@ -119,32 +85,14 @@ function routeNumber(value: unknown): number | null {
   return Number.isInteger(id) && id > 0 ? id : null
 }
 
-function focusFromRoute(route: RouteLocationNormalizedLoaded): StewardFocusRecord | null {
-  if (route.name === 'issue-detail') {
-    const id = routeNumber(route.params.id)
-    return id === null ? null : { kind: 'issue', id }
-  }
-  if (route.name === 'requirements') {
-    const id = routeNumber(route.params.taskId)
-    return id === null ? null : { kind: 'requirement', id }
-  }
-  if (route.name === 'task-detail') {
-    const id = routeNumber(route.params.taskId)
-    return id === null ? null : { kind: 'task', id }
-  }
-  if (route.name === 'assistant' || route.name === 'tracebot') {
-    const id = routeNumber(route.query.issue)
-    return id === null ? null : { kind: 'issue', id }
-  }
-  return null
-}
-
-function samePath(a: string, b: string): boolean {
-  return a.split('?')[0] === b.split('?')[0]
+interface RouteContext {
+  detected: string | null
+  focus: StewardFocusContext | null
+  clearFocus: boolean
 }
 
 export const useStewardStore = defineStore('steward', () => {
-  const initial = loadPersisted()
+  const initial = loadStewardPersisted(sessionStorage.getItem(STEWARD_STORAGE_KEY))
   const projectStore = useProjectStore()
   const todayStore = useTodayStore()
 
@@ -152,6 +100,7 @@ export const useStewardStore = defineStore('steward', () => {
   const scopeKey = ref(initial.scopeKey)
   const sessions = ref<Record<string, StewardScopeSession>>(initial.sessions)
   const drafts = ref<Record<string, StewardDraftState>>(initial.drafts)
+  const trackers = ref<Record<string, StewardTracker>>(initial.trackers)
   const gatewayState = ref<'unknown' | 'checking' | 'online' | 'offline'>('unknown')
   const gatewayError = ref('')
   const gatewayModel = ref('')
@@ -162,13 +111,17 @@ export const useStewardStore = defineStore('steward', () => {
   const currentFullPath = ref('')
   const detectedScope = ref(WORKSPACE_KEY)
   const returnPath = ref<string | null>(null)
-  const focusRecord = ref<StewardFocusRecord | null>(null)
-  const openedFocus = ref<{ focus: StewardFocusRecord; href: string } | null>(null)
+  const focusContext = ref<StewardFocusContext | null>(initial.focus)
   const refreshing = ref(false)
   let routeSyncSeq = 0
   let healthPromise: Promise<boolean> | null = null
 
   const scopeProjectId = computed(() => scopeProjectIdOf(scopeKey.value))
+  const focusRecord = computed<StewardFocusRecord | null>(() => {
+    const focus = focusContext.value
+    if (!focus || !['issue', 'requirement', 'task', 'standalone'].includes(focus.kind)) return null
+    return { kind: focus.kind as StewardFocusRecord['kind'], id: focus.id }
+  })
   const scopeLabel = computed(() => {
     const id = scopeProjectId.value
     if (id === null) return '整个工作台（含无项目任务）'
@@ -191,10 +144,12 @@ export const useStewardStore = defineStore('steward', () => {
 
   function persist() {
     try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+      sessionStorage.setItem(STEWARD_STORAGE_KEY, JSON.stringify({
         scopeKey: scopeKey.value,
         sessions: sessions.value,
         drafts: drafts.value,
+        trackers: trackers.value,
+        focus: focusContext.value,
       }))
     } catch {
       // 本地会话持久化失败不影响本次内存会话
@@ -204,6 +159,11 @@ export const useStewardStore = defineStore('steward', () => {
   function ensureSession(key: string): StewardScopeSession {
     if (!sessions.value[key]) sessions.value[key] = { messages: [] }
     return sessions.value[key]
+  }
+
+  function ensureTracker(key: string): StewardTracker {
+    if (!trackers.value[key]) trackers.value[key] = emptyStewardTracker()
+    return trackers.value[key]
   }
 
   function updateMessages(key: string, updater: (messages: StewardMessage[]) => void) {
@@ -278,7 +238,11 @@ export const useStewardStore = defineStore('steward', () => {
     if (!nextKey || (nextKey !== WORKSPACE_KEY && scopeProjectIdOf(nextKey) === null)) {
       return false
     }
+    const previousKey = scopeKey.value
     scopeKey.value = nextKey
+    if (previousKey !== nextKey && !focusBelongsToScope(focusContext.value, scopeProjectIdOf(nextKey))) {
+      focusContext.value = null
+    }
     scopeNotice.value = ''
     routeScopeNotice.value = ''
     if (manual && currentFullPath.value) manualRoute.value = currentFullPath.value
@@ -286,93 +250,145 @@ export const useStewardStore = defineStore('steward', () => {
     return true
   }
 
-  async function detectScope(route: RouteLocationNormalizedLoaded): Promise<string | null> {
-    if (route.name === 'steward') return null
+  function projectNameOf(projectId: number | null): string | null {
+    if (projectId === null) return null
+    return projectStore.getById(String(projectId))?.name || null
+  }
+
+  async function resolveRouteContext(route: RouteLocationNormalizedLoaded): Promise<RouteContext> {
     const projectParam = route.params.projectId
     if (projectParam) {
       const id = Number(Array.isArray(projectParam) ? projectParam[0] : projectParam)
-      return Number.isInteger(id) && id > 0 ? scopeKeyOf(id) : WORKSPACE_KEY
+      if (!Number.isInteger(id) || id <= 0) return { detected: null, focus: null, clearFocus: false }
+      if (route.name === 'task-detail') {
+        const taskId = routeNumber(route.params.taskId)
+        if (taskId === null) return { detected: scopeKeyOf(id), focus: null, clearFocus: true }
+        const sameFocus = focusContext.value?.kind === 'task' && focusContext.value.id === taskId
+        return {
+          detected: scopeKeyOf(id),
+          focus: sameFocus
+            ? focusContext.value
+            : {
+                kind: 'task',
+                id: taskId,
+                title: `任务 #${taskId}`,
+                href: route.fullPath,
+                projectId: id,
+                projectName: projectNameOf(id),
+              },
+          clearFocus: false,
+        }
+      }
+      return { detected: scopeKeyOf(id), focus: null, clearFocus: true }
     }
     if (route.name === 'issue-detail') {
-      const id = Number(route.params.id)
-      if (Number.isInteger(id) && id > 0) {
-        try {
-          const detail = await workbenchApi.issue(id)
-          if (detail.issue.projectId) return scopeKeyOf(Number(detail.issue.projectId))
-        } catch {
-          return WORKSPACE_KEY
+      const id = routeNumber(route.params.id)
+      if (id === null) return { detected: null, focus: null, clearFocus: false }
+      try {
+        const detail = await workbenchApi.issue(id)
+        const projectId = detail.issue.projectId == null ? null : Number(detail.issue.projectId)
+        return {
+          detected: scopeKeyOf(projectId),
+          focus: {
+            kind: 'issue',
+            id,
+            title: detail.issue.title,
+            status: detail.issue.status || null,
+            href: `/issues/${id}`,
+            projectId,
+            projectName: projectNameOf(projectId),
+          },
+          clearFocus: false,
         }
+      } catch {
+        return { detected: null, focus: null, clearFocus: false }
       }
-      return WORKSPACE_KEY
     }
     if (route.name === 'requirements' && route.params.taskId) {
-      const id = Number(route.params.taskId)
-      if (Number.isInteger(id) && id > 0) {
-        try {
-          const detail = await workbenchApi.requirementDetail(id)
-          if (detail.projectId) return scopeKeyOf(Number(detail.projectId))
-        } catch {
-          return WORKSPACE_KEY
+      const id = routeNumber(route.params.taskId)
+      if (id === null) return { detected: null, focus: null, clearFocus: false }
+      try {
+        const detail = await workbenchApi.requirementDetail(id)
+        const projectId = detail.projectId == null ? null : Number(detail.projectId)
+        return {
+          detected: scopeKeyOf(projectId),
+          focus: {
+            kind: 'requirement',
+            id,
+            title: detail.title,
+            status: detail.statusName || null,
+            href: `/requirements/${id}`,
+            projectId,
+            projectName: projectNameOf(projectId),
+          },
+          clearFocus: false,
         }
+      } catch {
+        return { detected: null, focus: null, clearFocus: false }
       }
-      return WORKSPACE_KEY
     }
     if ((route.name === 'assistant' || route.name === 'tracebot') && route.query.issue) {
-      const issueRaw = Array.isArray(route.query.issue) ? route.query.issue[0] : route.query.issue
-      const id = Number(issueRaw)
-      if (Number.isInteger(id) && id > 0) {
-        try {
-          const detail = await workbenchApi.issue(id)
-          if (detail.issue.projectId) return scopeKeyOf(Number(detail.issue.projectId))
-        } catch {
-          return WORKSPACE_KEY
+      const id = routeNumber(route.query.issue)
+      if (id === null) return { detected: null, focus: null, clearFocus: false }
+      try {
+        const detail = await workbenchApi.issue(id)
+        const projectId = detail.issue.projectId == null ? null : Number(detail.issue.projectId)
+        return {
+          detected: scopeKeyOf(projectId),
+          focus: {
+            kind: 'issue',
+            id,
+            title: detail.issue.title,
+            status: detail.issue.status || null,
+            href: `/assistant?issue=${id}`,
+            projectId,
+            projectName: projectNameOf(projectId),
+          },
+          clearFocus: false,
         }
+      } catch {
+        return { detected: null, focus: null, clearFocus: false }
       }
-      return WORKSPACE_KEY
     }
-    return WORKSPACE_KEY
+    return { detected: null, focus: null, clearFocus: false }
   }
 
   async function syncRoute(route: RouteLocationNormalizedLoaded): Promise<void> {
     currentFullPath.value = route.fullPath
-    const directFocus = focusFromRoute(route)
-    if (route.name === 'steward') {
-      focusRecord.value = null
-      openedFocus.value = null
-    } else if (directFocus) {
-      focusRecord.value = directFocus
-      openedFocus.value = null
-    } else if (openedFocus.value && samePath(route.fullPath, openedFocus.value.href)) {
-      focusRecord.value = openedFocus.value.focus
-    } else {
-      focusRecord.value = null
-      openedFocus.value = null
-    }
     if (route.fullPath === lastRoute.value) return
     lastRoute.value = route.fullPath
     const seq = ++routeSyncSeq
     try {
-      const detected = await detectScope(route)
+      if (isContextNeutralRoute(route.name)) return
+      const context = await resolveRouteContext(route)
       if (seq !== routeSyncSeq) return
-      if (detected === null) return
-      detectedScope.value = detected
-      if (route.name === 'steward') return
-
-      if (blockingDraft.value) {
-        if (scopeKey.value !== detected) {
-          routeScopeNotice.value = `当前页面属于另一范围，但还有未确认草稿。为防写错项目，管家暂时保持「${scopeLabel.value}」范围；请先确认或取消草稿。`
-        }
+      if (context.detected === null && !context.focus && !context.clearFocus) return
+      if (
+        context.detected !== null
+        && blockingDraft.value
+        && scopeKey.value !== context.detected
+      ) {
+        routeScopeNotice.value = `当前页面属于另一范围，但还有未确认草稿。为防写错项目，管家暂时保持「${scopeLabel.value}」范围；请先确认或取消草稿。`
         return
       }
-
-      if (manualRoute.value && manualRoute.value === route.fullPath) return
-      manualRoute.value = ''
-      if (scopeKey.value !== detected) {
-        scopeKey.value = detected
+      if (context.detected !== null) detectedScope.value = context.detected
+      const keepManualScope = Boolean(manualRoute.value && manualRoute.value === route.fullPath)
+      if (keepManualScope) {
+        manualRoute.value = ''
+      } else if (context.detected !== null && scopeKey.value !== context.detected) {
+        scopeKey.value = context.detected
         routeScopeNotice.value = ''
         scopeNotice.value = ''
-        persist()
       }
+      if (context.clearFocus) {
+        focusContext.value = null
+      }
+      if (context.focus && focusBelongsToScope(context.focus, scopeProjectId.value)) {
+        focusContext.value = context.focus
+      } else if (context.focus && !focusBelongsToScope(context.focus, scopeProjectId.value)) {
+        focusContext.value = null
+      }
+      persist()
     } finally {
       // routeSyncSeq 防止较慢的旧路由覆盖新路由
     }
@@ -434,7 +450,9 @@ export const useStewardStore = defineStore('steward', () => {
     options: { pushUser: boolean; replaceAssistantId?: string },
   ): Promise<boolean> {
     const messages = ensureSession(key).messages
-    const previousResults = lastResultRefs(messages)
+    const trackerSnapshot = normalizeStewardTracker(ensureTracker(key))
+    const trackerRefs = latestTrackerPreviousRefs(trackerSnapshot)
+    const previousResults = trackerRefs.length ? trackerRefs : lastResultRefs(messages)
     const history = buildHistory(messages)
     const activeDraft = activeDraftForModel(key)
     const projectId = scopeProjectIdOf(key)
@@ -468,9 +486,23 @@ export const useStewardStore = defineStore('steward', () => {
         scope: { projectId },
         history,
         previousResults,
-        focusRecord: focusRecord.value,
+        focusRecord: key === scopeKey.value ? focusRecord.value : null,
+        tracker: trackerSnapshot,
         activeDraft,
       })
+      trackers.value[key] = response.tracker
+        ? normalizeStewardTracker(response.tracker)
+        : appendTrackerRecords(trackerSnapshot, (response.cards || []).map((card) => (
+            trackedItemFromCard(card, card.projectId == null
+              ? null
+              : projectStore.getById(String(card.projectId))?.name || null)
+          )))
+      if (key === scopeKey.value && response.focus !== undefined) {
+        const nextFocus = normalizeFocusContext(response.focus)
+        focusContext.value = nextFocus && focusBelongsToScope(nextFocus, projectId)
+          ? nextFocus
+          : null
+      }
       updateAssistant({
         status: 'ok',
         text: response.reply,
@@ -556,6 +588,8 @@ export const useStewardStore = defineStore('steward', () => {
     if (draftState && ['confirmed', 'cancelled'].includes(draftState.status)) {
       delete drafts.value[scopeKey.value]
     }
+    trackers.value[scopeKey.value] = emptyStewardTracker()
+    focusContext.value = null
     scopeNotice.value = ''
     persist()
     return true
@@ -643,6 +677,19 @@ export const useStewardStore = defineStore('steward', () => {
         attempted: true,
         result,
       }
+      const confirmedItems = [result.record, ...result.links]
+        .filter((item) => ['issue', 'requirement', 'task', 'standalone', 'project'].includes(item.kind))
+        .map((item) => {
+          const withProject = item as StewardCard & { projectId?: number | null }
+          const projectId = withProject.projectId !== undefined
+            ? withProject.projectId
+            : (item.kind === 'standalone' ? null : scopeProjectIdOf(key))
+          return trackedItemFromCard(
+            { ...withProject, projectId },
+            projectId == null ? null : projectStore.getById(String(projectId))?.name || null,
+          )
+        })
+      trackers.value[key] = appendTrackerRecords(ensureTracker(key), confirmedItems)
       persist()
       if (key === scopeKey.value) {
         routeScopeNotice.value = ''
@@ -690,16 +737,36 @@ export const useStewardStore = defineStore('steward', () => {
     }
   }
 
-  function navigate(router: Router, href: string, record?: { kind: string; id: number }) {
+  function clearFocus() {
+    focusContext.value = null
+    persist()
+  }
+
+  function navigate(router: Router, href: string, record?: {
+    kind: string
+    id: number
+    title?: string
+    status?: string | null
+    projectId?: number | null
+    projectName?: string | null
+  }) {
     if (!href.startsWith('/') || href.startsWith('//')) return
     if (record && ['issue', 'requirement', 'task', 'standalone'].includes(record.kind)
       && Number.isInteger(record.id) && record.id > 0) {
-      const focus = { kind: record.kind as StewardFocusRecord['kind'], id: record.id }
-      focusRecord.value = focus
-      openedFocus.value = { focus, href }
-    } else {
-      focusRecord.value = null
-      openedFocus.value = null
+      const projectId = record.projectId !== undefined
+        ? record.projectId
+        : (record.kind === 'standalone' ? null : scopeProjectId.value)
+      focusContext.value = {
+        kind: record.kind as StewardFocusContext['kind'],
+        id: record.id,
+        title: record.title || `${record.kind} #${record.id}`,
+        status: record.status || null,
+        href,
+        projectId,
+        projectName: record.projectName
+          || (projectId == null ? null : projectNameOf(projectId)),
+      }
+      persist()
     }
     drawerOpen.value = false
     void router.push(href)
@@ -721,6 +788,8 @@ export const useStewardStore = defineStore('steward', () => {
     scopeNotice,
     returnPath,
     refreshing,
+    focusContext,
+    focusRecord,
     openDrawer,
     closeDrawer,
     checkGateway,
@@ -735,6 +804,7 @@ export const useStewardStore = defineStore('steward', () => {
     updateDraftLocal,
     cancelDraft,
     confirmDraft,
+    clearFocus,
     navigate,
   }
 })

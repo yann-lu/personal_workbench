@@ -1,4 +1,6 @@
 export type StewardCardKind = 'issue' | 'requirement' | 'task' | 'standalone' | 'project'
+export type StewardTrackKind = StewardCardKind
+export type StewardListKind = 'mixed' | 'issue' | 'requirement' | 'todo' | 'project'
 
 export interface StewardCard {
   kind: StewardCardKind
@@ -28,6 +30,8 @@ export interface StewardDraftRelated {
   id: number
   title: string
   href: string
+  projectId?: number | null
+  projectName?: string | null
 }
 
 export interface StewardDraft {
@@ -59,6 +63,58 @@ export interface StewardScopeInfo {
   label: string
 }
 
+export interface StewardTrackedEntity {
+  kind: StewardTrackKind
+  id: number
+  title: string
+  projectId: number | null
+  projectName: string | null
+  sourceTurn: number
+}
+
+export interface StewardTrackedListItem {
+  kind: StewardTrackKind
+  id: number
+  title: string
+  projectId: number | null
+  projectName: string | null
+}
+
+export interface StewardTrackedList {
+  listId: string
+  kind: StewardListKind
+  label: string
+  projectId: number | null
+  projectName: string | null
+  turn: number
+  items: StewardTrackedListItem[]
+}
+
+export interface StewardTracker {
+  version: 1
+  turn: number
+  entities: StewardTrackedEntity[]
+  lists: StewardTrackedList[]
+}
+
+export interface StewardFocusContext {
+  kind: StewardCardKind
+  id: number
+  title?: string
+  status?: string | null
+  href?: string | null
+  projectId?: number | null
+  projectName?: string | null
+}
+
+export interface StewardReferenceCandidate {
+  kind: StewardTrackKind
+  id: number
+  title: string
+  projectId: number | null
+  projectName: string | null
+}
+
 export interface StewardChatResponse {
   mode: 'query' | 'timeline' | 'draft' | 'draft_cancelled' | 'reply' | 'handoff'
   reply: string
@@ -73,6 +129,10 @@ export interface StewardChatResponse {
     href: string
   } | null
   notice?: string
+  tracker?: StewardTracker
+  focus?: StewardFocusContext | null
+  reference?: StewardReferenceCandidate | null
+  candidates?: StewardReferenceCandidate[]
 }
 
 export interface StewardConfirmResponse {

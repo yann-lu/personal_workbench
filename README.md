@@ -44,9 +44,10 @@
 1. 打开 `https://127.0.0.1:18443/steward`，或在任意页面点顶栏“工作台助手”打开右侧抽屉；抽屉保留当前页面，`Esc` 关闭，独立页与抽屉共享会话。
 2. 进入项目、问题或需求页面时范围自动跟随该项目；也可在管家顶部显式切换“整个工作台（含无项目任务）”或某个项目。存在未确认草稿时不能切换范围，避免草稿写错项目。
 3. 直接自然语言提问，例如“未解决的问题有哪些”“整个工作台里第二个项目有哪些没解决的问题”“星河的需求和问题一起看”“刚才第二项进展到哪了”；也可以直接说“记个问题/待办”。整个工作台范围内可用项目序号或名称限定项目，查询结果会展示实际范围、统计、来源与可点击原记录链接，空结果和网关/模型故障分开展示。
-4. 点开查询结果里的原记录后，抽屉仍可继续问“它现在什么状态”；焦点只传记录类型与 ID，服务端按权限解析最小标题和状态。刷新到不相关页面后需重新说明对象。
-5. 新增内容先成为可编辑草稿，可改标题、关联项目/需求/问题/任务、日期和分类，或取消；只有点击“确认”或在草稿待确认时输入明确“确认/就这样”才写入业务 API，带修改或条件的话不会直接写入。确认成功后会刷新相关列表并给出新记录链接；部分失败可重试且不会重复写入，失败提示留在页面内不遮挡输入框。
-6. 问题卡片点“交给排查”只在当前工作台进入 `/assistant?issue=:id`，仍需你在排查页确认脱敏摘要并主动发送；排查回填仍由你人工确认。公网 HTTP 因浏览器安全限制不直连 Mac 回环，应使用上述 18443 地址。
+4. 点开查询结果里的原记录后，抽屉仍可继续问“它现在什么状态”；焦点只传记录类型与 ID，服务端按权限解析最小标题和状态。管家在本地按轮次记最近实体与按类型区分的最近列表（问题/需求/待办/项目），隔多轮后说“刚才第二个问题”“排第二的那个需求”也不会套错类型；多候选会列出候选请你选。顶部“正在关注”上下文条可一键清除关注，也可随时切换范围。
+5. 刷新页面或跳到 `/today`、`/knowledge` 等无关页面后再打开抽屉或回到 `/steward`，会自动恢复原范围、正在关注的记录、会话消息与最近列表，可直接接着问“它/刚才第二个问题”，无需重新点名。会话与上下文只存在当前标签页 `sessionStorage`，关闭标签页不保留，也不包含任何登录令牌。
+6. 新增内容先成为可编辑草稿，可改标题、关联项目/需求/问题/任务、日期和分类，或取消；关联“刚才那个问题”等指代也走同一套本地解析，草稿卡片会显示“确认后将关联到 问题「…」/所属项目”，确认前可点“查看原记录”核对。只有点击“确认”或在草稿待确认时输入明确“确认/就这样”才写入业务 API，带修改或条件的话不会直接写入。确认成功后会刷新相关列表并给出新记录链接；部分失败可重试且不会重复写入，失败提示留在页面内不遮挡输入框。
+7. 问题卡片点“交给排查”只在当前工作台进入 `/assistant?issue=:id`，仍需你在排查页确认脱敏摘要并主动发送；排查回填仍由你人工确认。公网 HTTP 因浏览器安全限制不直连 Mac 回环，应使用上述 18443 地址。
 
 ### 学习模型配置
 
@@ -166,12 +167,13 @@ export JAVA_HOME=/Users/luyan/Library/Java/JavaVirtualMachines/corretto-17.0.19/
 
 - 工作/学习 Markdown 正文、绝对路径、索引和本地资源路径只保存在 Mac 桌面端；云端关联仅使用不透明 UUID。桌面统一搜索默认仅查本机，勾选“搜索云端”才发送关键词。
 - 知识库默认不提供资源管理/编辑/上传入口；已有资源记录与 `/api/resources` 数据保留，旧 `/resources` 只读兼容视图可按需打开/复制，敏感值默认遮盖。问题记录和任务详情属于云端结构化数据，填写时勿放入令牌、客户资料、完整日志或本地路径。
-- 前端类型检查、构建与单测：`cd frontend && npm run build`、`npm test`（15 项通过）。本机网关单测：`node --test scripts/local/learning-gateway.test.mjs scripts/local/steward-gateway.test.mjs`（22 项通过）。后端编译及测试：`cd backend && export JAVA_HOME=/Users/luyan/Library/Java/JavaVirtualMachines/corretto-17.0.19/Contents/Home && mvn -s maven-settings.xml -Dtest=LearningPlanServiceTest,LearningPlanAiGatewayTest,LegacySchemaMigrationTest,StandaloneTaskServiceTest,V2ServiceTest,WorkbenchExtensionServiceTest,IssueAiServiceTest,RequirementAiServiceTest,ApiTokenScopeIntegrationTest test`（28 项通过）；打包 `mvn -s maven-settings.xml -DskipTests package`。AI 包：`packages/workbench-{client,mcp,cli}` 内 `npm install && npm run build`。桌面壳测试：`cd desktop && node --test connection.test.js local-index.test.js security.test.js`；打包：`npm run pack`（本次用户已暂停 Mac 打包，不执行）。
+- 前端类型检查、构建与单测：`cd frontend && npm run build`、`npm test`（19 项通过）。本机网关单测：`node --test scripts/local/learning-gateway.test.mjs scripts/local/steward-gateway.test.mjs scripts/local/steward-reference.test.mjs`（35 项通过：学习 11、管家 16、本地指代追踪 8）。后端编译及测试：`cd backend && export JAVA_HOME=/Users/luyan/Library/Java/JavaVirtualMachines/corretto-17.0.19/Contents/Home && mvn -s maven-settings.xml -Dtest=LearningPlanServiceTest,LearningPlanAiGatewayTest,LegacySchemaMigrationTest,StandaloneTaskServiceTest,V2ServiceTest,WorkbenchExtensionServiceTest,IssueAiServiceTest,RequirementAiServiceTest,ApiTokenScopeIntegrationTest test`（28 项通过）；打包 `mvn -s maven-settings.xml -DskipTests package`。AI 包：`packages/workbench-{client,mcp,cli}` 内 `npm install && npm run build`。桌面壳测试：`cd desktop && node --test connection.test.js local-index.test.js security.test.js`；打包：`npm run pack`（本次用户已暂停 Mac 打包，不执行）。
 - 浏览器验收（2026-12-30 精简版，临时 SQLite + 独立端口 `19573/19582` + 合成数据）：零项目零任务用真实本机模型 `opendesign/deepseek-v4.1-flash-1214` 生成、重新生成、编辑保存、刷新继续、完成/撤销，预览不落库；无模型配置与请求失败均保留输入并可手动建计划；旧无日期记录在“未安排”找回并安排今天、`/inbox` 重定向；`/resources` 只读兼容已有记录；旧 `learning_track` 派生 1/2 进度保留；`/assistant` 内嵌、无弹窗、无强制问题关联，旧 19390 键迁移及默认 8090 覆盖后经 Vite `/__tracebot` 连接本机 8090（只读）；1440/390、浅/深色无横向溢出，页面无应用控制台错误。未连接生产或云端，真实 Electron 桌面桥接未验收。
 - 腾讯云只读验收（2026-12-31，V5 正式环境）：核对主服务/sidecar JAR、公共静态入口与 18443 链路哈希一致；正式库 `integrity_check=ok`，旧表行数前后一致，仅幂等补 `inbox_task` 三列并新增空的学习计划两表；未授权接口 401。真实浏览器在 `https://127.0.0.1:18443/` 完成 47 项只读断言，覆盖真实项目/任务/需求/空问题/旧资源/空学习计划、旧 `/inbox` 与 `/resources` 兼容、工作分区、旧 TraceBot 配置迁移与默认 8090 恢复、历史会话只读、1440/1024/390 与双主题、无业务写请求/无控制台错误/无横向溢出；只读前后 TraceBot 会话数均为 20。公网 HTTP 助手因浏览器安全上下文限制如实显示离线并保留设置入口，未开放代理。未发送真实排查消息、未调用模型、未执行 Electron 桌面端验收。
 - 本机受信入口热修复（2026-12-31，未发布云端）：前端 13 项测试与 `npm run build` 通过；学习网关 11 项单测通过。真实浏览器在 18443 验证旧 19390 自动恢复并持久化 8090、历史会话只读、同页切换/刷新/断联重试，且真实 8090 会话数保持 20；在 `/learning` 使用真实 Magpie 从无敏感目标生成 4 个完整步骤预览，模型标识正确，刷新仍为已配置，计划保存数为 0，浏览器未直连 3425，控制台无错误。云端公网与主/sidecar 制品未变，真实数据库前后 21 张表计数完全一致。
 - 工作台管家验收（2026-12-31，未发布云端）：隔离库 + 真实本机 Magpie 浏览器回归 64 项通过，覆盖多轮指代、范围切换、跨项目隔离、草稿修改取消、显式确认、问题与待办写入互链、未安排收件箱、防重/冲突/部分失败重试、站内 `/assistant?issue=:id` 交接（无弹窗、未发真实排查消息）、断连重试、双主题、1024/390 无横向溢出与控制台错误；正式 18443 只读 27 项验收通过，云端 21 张表只读前后计数与最新时间一致、公网静态/JAR 未变、真实 8090 会话数保持 20。完整边界与回滚见 [`docs/local-steward.md`](docs/local-steward.md)。
 - 工作台管家首次试用优化（2026-12-31，未发布云端）：真实试用后修复项目序号/项目名查询丢范围、口述“确认”不执行现有草稿、点开原记录后追问“它”失去焦点、失败 Toast 遮挡抽屉输入框与窄屏新回复滚出视口；修复后隔离库 + 真实 Magpie 主流程 15 项、真实空查询、双主题 1440/1024/390 与抽屉/移动端流程全部通过；正式 18443 只读复验 27 项通过，未向真实数据送模、未写正式库、真实 8090 会话数不变。云端与 Mac 打包均未改动。
+- 管家确定性指代与上下文恢复（2026-12-31，未发布云端）：新增本地 tracker（实体 + 按类型区分列表）、prompt 显式注入与引用 ID 校验；草稿关联改走同一解析并显示目标记录与所属项目；`sessionStorage` 跨刷新/无关路由恢复范围、关注、消息与 tracker，顶部“正在关注”条可清除关注。真实 Magpie + 隔离库浏览器回归 32 项通过（隔 5 轮以上“刚才第二个问题”、它状态、草稿目标、`/today` 与 `/knowledge` 刷新后抽屉/独立页恢复、1440/390 双主题）；正式 18443 只读复验 22 项通过，正式库 21 张表计数/最新时间与 8090 会话数保持 20 不变。
 
 ## 3. 登录
 
