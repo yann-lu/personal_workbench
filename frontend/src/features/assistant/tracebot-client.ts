@@ -1,16 +1,18 @@
-import {
-  DEFAULT_LOCAL_ASSISTANT_URL,
-  assistantDisplayUrl,
-  readAssistantLocalEntry,
-} from './local-entry'
+import { resolveAssistantApiBase, resolveAssistantRequestBase } from './local-entry'
+import { assertAssistantEventStream, parseAssistantJsonEnvelope } from './assistant-response'
 
 export {
   ASSISTANT_LOCAL_ENTRY_KEY,
   DEFAULT_LOCAL_ASSISTANT_URL,
+  LOOPBACK_ASSISTANT_PROXY_PATH,
+  assistantFallbackBase,
   assistantDisplayUrl,
   clearAssistantLocalEntry,
+  isLoopbackAssistantPage,
   normalizeAssistantRootEntry,
   readAssistantLocalEntry,
+  resolveAssistantApiBase,
+  resolveAssistantRequestBase,
   saveAssistantLocalEntry,
   shouldFallbackToDefaultAssistant,
 } from './local-entry'
@@ -120,20 +122,12 @@ export function newAssistantItemId(prefix = 'msg'): string {
 }
 
 export function assistantApiBase(): string {
-  const custom = readAssistantLocalEntry()
-  if (custom && custom !== DEFAULT_LOCAL_ASSISTANT_URL) return custom
-  if (import.meta.env.DEV) return '/__tracebot'
-  return DEFAULT_LOCAL_ASSISTANT_URL
-}
-
-function resolveAssistantBase(baseOverride?: string): string {
-  if (baseOverride === DEFAULT_LOCAL_ASSISTANT_URL && import.meta.env.DEV) return '/__tracebot'
-  return baseOverride || assistantApiBase()
+  return resolveAssistantApiBase()
 }
 
 function buildUrl(path: string, baseOverride?: string): string {
   if (path.startsWith('/__tracebot') || /^https?:\/\//i.test(path)) return path
-  return `${resolveAssistantBase(baseOverride)}${path.startsWith('/') ? path : `/${path}`}`
+  return `${resolveAssistantRequestBase(baseOverride)}${path.startsWith('/') ? path : `/${path}`}`
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -180,13 +174,16 @@ async function requestJson<T>(
       )
     }
     const text = await response.text()
-    let payload: Record<string, unknown> | null = null
-    try {
-      payload = text ? (JSON.parse(text) as Record<string, unknown>) : null
-    } catch {
-      payload = null
-    }
+    const contentType = response.headers.get('content-type')
     if (!response.ok) {
+      let payload: Record<string, unknown> | null = null
+      try {
+        if (contentType?.toLowerCase().includes('json') && text) {
+          payload = JSON.parse(text) as Record<string, unknown>
+        }
+      } catch {
+        payload = null
+      }
       const message =
         asString(payload?.info)
         || asString(payload?.message)
@@ -194,10 +191,11 @@ async function requestJson<T>(
         || `本机排查助手返回 HTTP ${response.status}`
       throw new AssistantHttpError(response.status, message)
     }
-    if (payload && payload.code && payload.code !== '00000') {
+    const payload = parseAssistantJsonEnvelope(contentType, text)
+    if (payload.code !== '00000') {
       throw new Error(asString(payload.info) || `本机排查助手返回业务错误 ${String(payload.code)}`)
     }
-    return (payload?.data ?? null) as T
+    return payload.data as T
   } finally {
     window.clearTimeout(timer)
     if (signal) signal.removeEventListener('abort', forwardAbort)
@@ -208,9 +206,14 @@ export function getEffectiveConfig(
   signal?: AbortSignal,
   baseOverride?: string,
 ): Promise<TraceBotEffectiveConfig> {
-  return requestJson<TraceBotEffectiveConfig>('/api/harness/config/effective', {
+  return requestJson<TraceBotEffectiveConfig | null>('/api/harness/config/effective', {
     signal,
     baseOverride,
+  }).then((config) => {
+    if (!config || typeof config !== 'object' || Array.isArray(config)) {
+      throw new Error('本机排查助手返回的有效配置为空，请检查服务状态后重试')
+    }
+    return config as TraceBotEffectiveConfig
   })
 }
 
@@ -301,6 +304,7 @@ export async function streamAssistantMessage(
       message || `本机排查助手返回 HTTP ${response.status}`,
     )
   }
+  assertAssistantEventStream(response.headers.get('content-type'))
   if (!response.body) throw new Error('当前浏览器不支持流式回复')
 
   const reader = response.body.getReader()

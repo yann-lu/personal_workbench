@@ -43,6 +43,16 @@ if [[ ! -s "$CERT_FILE" || ! -s "$KEY_FILE" ]]; then
 fi
 chmod 600 "$KEY_FILE" 2>/dev/null || true
 
+STATIC_ROOT="${WORKBENCH_STATIC_ROOT:-}"
+if [[ -z "$STATIC_ROOT" ]]; then
+  REPO_ROOT="$(cd "$PKG_ROOT/../.." 2>/dev/null && pwd || true)"
+  if [[ -n "$REPO_ROOT" && -d "$REPO_ROOT/frontend/dist" ]]; then
+    STATIC_ROOT="$REPO_ROOT/frontend/dist"
+  else
+    STATIC_ROOT="$PKG_ROOT/web"
+  fi
+fi
+
 CF="$PKG_ROOT/config/desktop-https/Caddyfile"
 cat >"$CF" <<EOF
 {
@@ -51,12 +61,36 @@ cat >"$CF" <<EOF
 
 https://${WORKBENCH_HTTPS_HOST}:${WORKBENCH_HTTPS_PORT} {
 	tls ${CERT_DIR}/workbench.pem ${CERT_DIR}/workbench-key.pem
-	reverse_proxy 127.0.0.1:${WORKBENCH_LOCAL_PORT:-19080}
+	handle_path /__tracebot/* {
+		reverse_proxy 127.0.0.1:8090 {
+			flush_interval -1
+		}
+	}
+	handle /api/learning-plans/status {
+		reverse_proxy 127.0.0.1:19443
+	}
+	handle /api/learning-plans/generate {
+		reverse_proxy 127.0.0.1:19443
+	}
+	handle /api/steward/* {
+		reverse_proxy 127.0.0.1:19444
+	}
+	handle /api/* {
+		reverse_proxy 127.0.0.1:${WORKBENCH_LOCAL_PORT:-19080}
+	}
+	handle /uploads/* {
+		reverse_proxy 127.0.0.1:${WORKBENCH_LOCAL_PORT:-19080}
+	}
+	handle {
+		root * ${STATIC_ROOT}
+		try_files {path} /index.html
+		file_server
+	}
 }
 EOF
 
 if ! "$CADDY" validate --config "$CF" >/dev/null 2>&1; then
   die "Caddyfile 校验失败：${CF}（证书：${CERT_FILE}）"
 fi
-echo "HTTPS 配置就绪：${WORKBENCH_HTTPS_ORIGIN} -> http://127.0.0.1:${WORKBENCH_LOCAL_PORT:-19080}/"
+echo "HTTPS 配置就绪：${WORKBENCH_HTTPS_ORIGIN}（静态 ${STATIC_ROOT}；API -> 127.0.0.1:${WORKBENCH_LOCAL_PORT:-19080}；本机能力 -> 8090/19443/19444）"
 echo "Caddyfile: $CF"

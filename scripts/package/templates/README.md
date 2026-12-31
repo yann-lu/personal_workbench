@@ -62,7 +62,7 @@ brew install mkcert                             # 首次需安装；Caddy 可用
 ./bin/start-desktop.sh
 ```
 
-脚本会依次：拉起 `start-cloud.sh` 隧道 → `setup-desktop-https.sh` 签发/复用证书并生成 Caddyfile → 在 `https://127.0.0.1:18443/`（默认）反向代理到 `127.0.0.1:19080` → 把 `cloudUrl` / `trustedOrigin` 写入 `~/.workbench-desktop.json` → 打开 **Personal Workbench**。
+脚本会依次：拉起 `start-cloud.sh` 隧道 → `setup-desktop-https.sh` 签发/复用证书并生成 Caddyfile → 在 `https://127.0.0.1:18443/`（默认）提供静态前端，并将业务 `/api/*`、`/uploads/*` 反向代理到 `127.0.0.1:19080`，同时保留 `/__tracebot/*` → `127.0.0.1:8090` 同源代理与学习/管家精确本机路由 → 把 `cloudUrl` / `trustedOrigin` 写入 `~/.workbench-desktop.json` → 打开 **Personal Workbench**。
 
 默认 HTTPS 来源：`https://127.0.0.1:18443/`（端口 **18443**，避开 5173 / 8080 / 19080）。若改用 `workbench.local`，请在 `/etc/hosts` 增加 `127.0.0.1 workbench.local` 并修改 `config/desktop.env` 中的 `WORKBENCH_HTTPS_HOST`。
 

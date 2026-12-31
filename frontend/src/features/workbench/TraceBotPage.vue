@@ -32,12 +32,14 @@ import Dialog from '@/shared/ui/Dialog.vue'
 import { renderMarkdown } from '@/shared/lib/markdown'
 import { parseTraceBotEntry } from '@/shared/lib/tracebot-entry'
 import {
+  LOCAL_ASSISTANT_ENTRY_URL,
   isPublicHttpOrigin,
   PUBLIC_HTTP_ASSISTANT_NOTICE,
 } from '@/features/assistant/entry-access'
 import {
   AssistantHttpError,
   DEFAULT_LOCAL_ASSISTANT_URL,
+  assistantFallbackBase,
   assistantDisplayUrl,
   cancelAgent,
   formatDuration,
@@ -425,8 +427,13 @@ async function checkConnection(showFeedback = false): Promise<void> {
   } catch (error) {
     if (sequence !== connectionSequence) return
     if (shouldFallbackToDefaultAssistant(configured, error)) {
+      const fallbackBase = assistantFallbackBase()
+      const fallbackLabel =
+        fallbackBase === DEFAULT_LOCAL_ASSISTANT_URL
+          ? `默认地址 ${DEFAULT_LOCAL_ASSISTANT_URL}`
+          : `本机同源通道 ${fallbackBase}`
       try {
-        const fallbackConfig = await getEffectiveConfig(undefined, DEFAULT_LOCAL_ASSISTANT_URL)
+        const fallbackConfig = await getEffectiveConfig(undefined, fallbackBase)
         if (sequence !== connectionSequence) return
         if (!saveAssistantLocalEntry(DEFAULT_LOCAL_ASSISTANT_URL)) {
           throw new Error('无法在当前浏览器保存默认地址，请检查浏览器存储权限')
@@ -436,7 +443,7 @@ async function checkConnection(showFeedback = false): Promise<void> {
         connection.value = 'online'
         connectionError.value = ''
         toastStore.info(
-          `原地址 ${configured} 无法连接，已自动恢复到默认地址 ${DEFAULT_LOCAL_ASSISTANT_URL}`,
+          `原地址 ${configured} 无法连接，已自动恢复使用${fallbackLabel}`,
         )
         refreshConnectionMeta()
         await restoreSavedSession()
@@ -446,7 +453,7 @@ async function checkConnection(showFeedback = false): Promise<void> {
         if (sequence !== connectionSequence) return
         connectionError.value =
           `${errorMessage(error, '无法连接本机排查助手，请确认本机服务已启动')}；`
-          + `默认地址 ${DEFAULT_LOCAL_ASSISTANT_URL} 也无法连接`
+          + `${fallbackLabel}也无法连接`
         if (fallbackError instanceof Error && fallbackError.message.includes('保存')) {
           connectionError.value = fallbackError.message
         }
@@ -1241,6 +1248,10 @@ function copyAssistantReply(item: AssistantMessageItem): void {
   void copyText(item.content, '已复制回复内容')
 }
 
+function copyLocalAssistantEntry(): void {
+  void copyText(LOCAL_ASSISTANT_ENTRY_URL, '已复制本机入口地址')
+}
+
 function onResize(): void {
   resizeComposer()
 }
@@ -1383,13 +1394,21 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div v-if="publicHttpEntry" class="asst-offline" role="status">
+    <div v-if="publicHttpEntry" class="asst-offline is-public" role="status">
       <div class="asst-offline-main">
         <span class="asst-offline-icon"><TriangleAlert :size="17" /></span>
         <div>
           <strong>请在本机打开排查助手</strong>
           <p>{{ PUBLIC_HTTP_ASSISTANT_NOTICE }}</p>
         </div>
+      </div>
+      <div class="asst-offline-actions">
+        <a class="asst-button asst-button-accent" :href="LOCAL_ASSISTANT_ENTRY_URL">
+          <ArrowRight :size="14" />打开本机入口
+        </a>
+        <button type="button" class="asst-button" @click="copyLocalAssistantEntry">
+          <Clipboard :size="14" />复制地址
+        </button>
       </div>
     </div>
     <div v-else-if="connection === 'offline'" class="asst-offline" role="alert">
@@ -1692,7 +1711,7 @@ onBeforeUnmount(() => {
             <ShieldCheck :size="14" />
           </div>
           <ul>
-            <li>对话直接发往本机回环服务，不经工作台云端。</li>
+            <li>对话经本机同源 /__tracebot 转发到回环服务，不经工作台云端。</li>
             <li>问题摘要仅在确认后填入输入框，不会自动发送。</li>
             <li>结论必须人工勾选确认后，才会回填状态与时间线。</li>
           </ul>
@@ -1708,8 +1727,9 @@ onBeforeUnmount(() => {
     >
       <div class="asst-dialog-copy">
         <p>
-          默认连接本机 <code>http://127.0.0.1:8090</code>。仅接受本机回环根地址；入口保存在当前浏览器，
-          不写入工作台账号、云端或 URL。
+          本机回环页面默认经同源 <code>/__tracebot</code> 访问本机服务，不再由浏览器直连
+          <code>127.0.0.1:8090</code>。下方用于显示或兼容其他显式保存的本机回环根地址；
+          旧 19390 等失效预览配置会自动清理，入口只保存在当前浏览器，不写入账号、云端或 URL。
         </p>
         <label class="asst-field">
           本机服务地址
@@ -1723,7 +1743,8 @@ onBeforeUnmount(() => {
         </label>
         <p v-if="entryError" class="asst-form-error" role="alert">{{ entryError }}</p>
         <p class="asst-field-help">
-          示例：http://127.0.0.1:8090 或 http://localhost:8090。不接受公网地址、账号密码或 /tracebot 子路径。
+          填入默认地址会恢复本机服务概念地址 http://127.0.0.1:8090；实际请求在本机页面走同源代理。
+          不接受公网地址、账号密码、旧预览端口或 /tracebot 子路径。
         </p>
       </div>
       <template #footer>
@@ -2036,6 +2057,7 @@ onBeforeUnmount(() => {
   min-height: 32px;
   padding: 0 10px;
   border-radius: 8px;
+  text-decoration: none;
 }
 
 .asst-button:hover:not(:disabled),
@@ -2224,6 +2246,14 @@ onBeforeUnmount(() => {
   background: var(--tag-red-soft);
 }
 
+.asst-offline.is-public {
+  background: var(--bg-subtle);
+}
+
+.asst-offline.is-public .asst-offline-icon {
+  color: var(--accent);
+}
+
 .asst-offline-main {
   display: flex;
   min-width: 0;
@@ -2268,6 +2298,7 @@ onBeforeUnmount(() => {
   flex: none;
   align-items: center;
   gap: 7px;
+  flex-wrap: wrap;
 }
 
 .asst-body {
