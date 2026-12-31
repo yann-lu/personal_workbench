@@ -176,7 +176,12 @@ public final class Responses {
      */
     public record TodayVO(
             List<TodayTaskVO> overdue,
-            List<TodayTaskVO> today) {
+            List<TodayTaskVO> today,
+            List<StandaloneTaskVO> standaloneOverdue,
+            List<StandaloneTaskVO> standaloneToday,
+            List<StandaloneTaskVO> standaloneUpcoming,
+            List<StandaloneTaskVO> standaloneCompleted,
+            List<TodayTaskVO> completedProject) {
     }
 
     /**
@@ -197,7 +202,33 @@ public final class Responses {
             String title,
             Long statusFieldId,
             String doneOptionId,
+            String todoOptionId,
             String dueDate) {
+    }
+
+    /**
+     * 无项目的今日独立任务（持久化在既有 inbox_task 表）。
+     *
+     * @param id           独立任务 ID
+     * @param title        标题
+     * @param scheduledDate 安排日期 yyyy-MM-dd
+     * @param category     可选分类 temp / test / followup
+     * @param completed    是否已完成
+     * @param completedAt  完成时间 ISO 文本，未完成为 null
+     */
+    public record StandaloneTaskVO(
+            Long id,
+            String title,
+            String scheduledDate,
+            String category,
+            Boolean completed,
+            String completedAt) {
+    }
+
+    /** 独立任务关联项目后的结果 */
+    public record StandaloneConvertResp(
+            Long taskId,
+            Long projectId) {
     }
 
 

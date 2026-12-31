@@ -1,6 +1,12 @@
 import axios, { AxiosError } from 'axios'
 import type { ApiEnvelope } from '@/shared/types'
 
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    silentError?: boolean
+  }
+}
+
 const TOKEN_KEY = 'workbench.token'
 
 export function getToken(): string | null {
@@ -67,12 +73,16 @@ http.interceptors.response.use(
     const status = err.response?.status ?? 0
     if (status === 401) {
       handleUnauthorized()
-    } else {
+    } else if (!err.config?.silentError) {
       handleError(extractMessage(err), status)
     }
     return Promise.reject(err)
   },
 )
+
+export function isNotFoundError(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 404
+}
 
 export async function getData<T>(url: string, params?: Record<string, unknown>): Promise<T> {
   const res = await http.get<ApiEnvelope<T>>(url, { params })

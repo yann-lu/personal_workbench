@@ -1,9 +1,10 @@
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, net, shell } = require('electron')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { createLocalIndex } = require('./local-index')
-const { trustedOrigin, isTrustedIpc } = require('./security')
+const { trustedOrigin, isTrustedIpc, isAllowedExternalUrl } = require('./security')
+const { isRetryableLoad, statusPageHtml } = require('./connection')
 
 const HOME = os.homedir()
 const PROJECT_DIR = path.join(HOME, 'workspace/luyan_workspace/personal-workbench')
@@ -647,6 +648,57 @@ async function copyIfExists(source, backup) {
 
 let mainWindow = null
 let localIndex = null
+let reconnectTimer = null
+let showingStatusPage = false
+let statusPageUrl = ''
+
+function clearReconnectTimer() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer)
+    reconnectTimer = null
+  }
+}
+
+async function probeOrigin(origin) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 4000)
+  try {
+    const response = await net.fetch(origin, { method: 'HEAD', cache: 'no-store', signal: controller.signal })
+    return response.status < 500
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function scheduleReconnect(origin) {
+  clearReconnectTimer()
+  reconnectTimer = setTimeout(async () => {
+    reconnectTimer = null
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    if (await probeOrigin(origin)) {
+      showingStatusPage = false
+      statusPageUrl = ''
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      mainWindow.loadURL(config.cloudUrl)
+      return
+    }
+    scheduleReconnect(origin)
+  }, 2000)
+}
+
+function showConnectionProblem(origin) {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (showingStatusPage) {
+    scheduleReconnect(origin)
+    return
+  }
+  showingStatusPage = true
+  statusPageUrl = 'data:text/html;charset=utf-8,' + encodeURIComponent(statusPageHtml(origin))
+  mainWindow.loadURL(statusPageUrl).catch(() => {})
+  scheduleReconnect(origin)
+}
 
 function assertTrusted(event) {
   if (!isTrustedIpc(event, mainWindow, trustedOrigin(config))) {
@@ -681,8 +733,21 @@ async function createWindow() {
       '<meta charset="utf-8"><h2>桌面工作台未启用</h2><p>请在本机配置固定的 HTTPS cloudUrl 和 trustedOrigin。</p>'))
   }
 
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, _errorDescription, _validatedURL, isMainFrame) => {
+    if (!isMainFrame) return
+    if (isRetryableLoad(errorCode, 0)) showConnectionProblem(origin)
+  })
+  mainWindow.webContents.on('did-navigate', (_event, _url, httpResponseCode) => {
+    if (isRetryableLoad(0, httpResponseCode)) showConnectionProblem(origin)
+  })
+  mainWindow.webContents.on('render-process-gone', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    showingStatusPage = false
+    mainWindow.loadURL(config.cloudUrl)
+  })
   mainWindow.webContents.on('will-navigate', (event, url) => {
     try {
+      if (statusPageUrl && url === statusPageUrl) return
       if (!origin || new URL(url).origin !== origin) {
         event.preventDefault()
         if (url.startsWith('https://')) shell.openExternal(url)
@@ -692,13 +757,16 @@ async function createWindow() {
     }
   })
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) {
+    if (isAllowedExternalUrl(url)) {
       shell.openExternal(url)
     }
     return { action: 'deny' }
   })
 
   mainWindow.on('closed', () => {
+    clearReconnectTimer()
+    showingStatusPage = false
+    statusPageUrl = ''
     mainWindow = null
   })
 }

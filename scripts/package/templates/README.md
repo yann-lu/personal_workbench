@@ -82,7 +82,21 @@ brew install mkcert                             # 首次需安装；Caddy 可用
 | Caddy 日志 | `logs/caddy-desktop.log` |
 | 桌面 .app 路径 | `config/desktop.env` 的 `WORKBENCH_DESKTOP_APP`，或仓库 `desktop/dist/mac-arm64/Personal Workbench.app` |
 
-关闭隧道与 HTTPS 代理：`./bin/stop.sh`（不停止云端 sidecar）。
+关闭隧道与 HTTPS 代理：`./bin/stop.sh`（同时卸载守护 LaunchAgent，不停止云端 sidecar）。
+
+### 自动恢复与守护
+
+`start-cloud.sh` / `start-desktop.sh` 会安装并加载用户级 LaunchAgent
+`~/Library/LaunchAgents/com.luyan.personal-workbench.entry.plist`，运行 `bin/watchdog.sh`
+（每 5 秒健康检查，日志在 `logs/watchdog.log`）：
+
+- **SSH 隧道**：使用 `ServerAliveInterval=15`、`ServerAliveCountMax=3`、`TCPKeepAlive=yes` 保活；
+  Wi-Fi 切换、休眠唤醒或网络中断导致隧道退出/假死时，自动清理旧连接并重连。
+- **云端 sidecar**：隧道连通但 API 不可用时，自动通过 SSH 执行 `sidecar-ctl.sh start`（不重复备份/上传）；
+  sidecar 脚本会按“进程存活 + API 健康”判断，残留 pid 会被清理并重启。
+- **Caddy**：监听端口或 HTTPS 探测失效时自动重新拉起；上游短暂断开时 Caddy 保持运行，
+  隧道恢复后自动重新转发，无需重启。
+- 守护进程本身由 launchd `KeepAlive` 托管，登录后自动启动；`./bin/stop.sh` 会卸载它。
 
 ### 桌面故障排查
 
@@ -90,11 +104,12 @@ brew install mkcert                             # 首次需安装；Caddy 可用
 | --- | --- |
 | 壳内提示「未配置 cloudUrl / trustedOrigin」 | 运行 `./bin/start-desktop.sh`；或手动将二者设为同一 `https://…/` |
 | 证书 / 白屏 / 无法加载 | `mkcert -install` 并信任根证书；检查 `logs/caddy-desktop.log` |
+| 壳内显示“正在连接工作台” | 本机入口暂时不可用，壳会自动每 2 秒探测并在恢复后进入；检查 `logs/watchdog.log` 与 `logs/ssh-tunnel.log` |
 | API 401 / 登录失败 | 隧道是否正常：`curl http://127.0.0.1:19080/api/auth/login` |
 | 本地桥接 IPC 报错 | 确认页面 URL 与 `trustedOrigin` 同源；非主框架或未配置来源会被拒绝（设计如此） |
 
 ## 故障
 
-- SSH 断开：重新运行 `start-cloud.sh`
-- 云端 API 失败：SSH 登录查看 `/opt/personal-workbench/sidecar/logs/sidecar.log`
+- SSH 断开 / 网络切换 / 休眠唤醒：守护会自动重连；查看 `logs/watchdog.log`、`logs/ssh-tunnel.log`；仍异常时重新运行 `start-cloud.sh` 或 `start-desktop.sh`
+- 云端 API 失败：守护会尝试拉起 sidecar；仍失败时 SSH 登录查看 `/opt/personal-workbench/sidecar/logs/sidecar.log`
 - 显式使用本地数据：不要用 `start-cloud.sh`，改用 `start-local.sh`

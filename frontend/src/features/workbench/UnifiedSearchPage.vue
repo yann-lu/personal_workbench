@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { Search, Cloud, HardDrive, FileText } from 'lucide-vue-next'
 import Skeleton from '@/shared/ui/Skeleton.vue'
-import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { workbenchApi, type CloudHit } from '@/entities/workbench/api'
 import { getDesktopBridge, type LocalHit, type LocalResource } from '@/shared/lib/desktop'
 
 const router = useRouter()
+const route = useRoute()
 const bridge = getDesktopBridge()
 const query = ref('')
 const filter = ref('all')
@@ -19,7 +20,7 @@ const cloudStatus = ref('')
 const localStatus = ref(bridge ? '尚未搜索本地索引' : '本地资料仅在桌面端可检索')
 const busy = ref(false)
 const searched = ref(false)
-const sources = { project: '项目', task: '任务', issue: '问题', resource: '资源' }
+const sources = { project: '项目', task: '任务', requirement: '需求', issue: '问题', resource: '资源' }
 
 const shownCloud = computed(() =>
   cloud.value.filter((hit) => filter.value === 'all' || hit.source === filter.value),
@@ -72,16 +73,17 @@ async function search() {
 function openCloud(hit: CloudHit) {
   if (hit.source === 'project') void router.push(`/p/${hit.id}`)
   else if (hit.source === 'task' && hit.projectId) void router.push(`/p/${hit.projectId}/task/${hit.id}`)
-  else if (hit.source === 'issue') void router.push('/issues')
+  else if (hit.source === 'requirement') void router.push(`/requirements/${hit.id}`)
+  else if (hit.source === 'issue') void router.push(`/issues/${hit.id}`)
   else if (hit.source === 'resource') void router.push('/resources')
 }
 
 async function openLocal(id: string) {
-  try {
-    await bridge?.localOpen(id)
-  } catch {
-    localStatus.value = '文件已删除或授权已撤销'
-  }
+  if (!bridge) return
+  void router.push({
+    path: '/local-library',
+    query: { note: id, from: query.value.trim() ? `/search?q=${encodeURIComponent(query.value.trim())}` : '/search' },
+  })
 }
 
 async function openResource(id: string) {
@@ -91,6 +93,14 @@ async function openResource(id: string) {
     localStatus.value = '本地资源已移动或无法打开'
   }
 }
+
+onMounted(() => {
+  const initial = typeof route.query.q === 'string' ? route.query.q : ''
+  if (!initial.trim()) return
+  query.value = initial
+  filter.value = 'all'
+  void search()
+})
 </script>
 
 <template>
@@ -130,6 +140,7 @@ async function openResource(id: string) {
           v-for="choice in [
             ['all', '全部'],
             ['task', '任务'],
+            ['requirement', '需求'],
             ['issue', '问题'],
             ['project', '项目'],
             ['resource', '资源'],

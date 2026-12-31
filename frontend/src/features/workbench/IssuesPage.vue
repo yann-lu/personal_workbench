@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import EmptyState from '@/shared/ui/EmptyState.vue'
 import Skeleton from '@/shared/ui/Skeleton.vue'
-import { Plus, SlidersHorizontal, RotateCcw } from 'lucide-vue-next'
-import { computed, onMounted, ref, watch } from 'vue'
+import { Plus, SlidersHorizontal, RotateCcw, Sparkles } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { workbenchApi, type Issue, type IssueInput, type IssueTimelineEntry } from '@/entities/workbench/api'
+import { useProjectStore } from '@/entities/project/store'
+import { taskApi } from '@/entities/task/api'
 import { getDesktopBridge, type LocalHit } from '@/shared/lib/desktop'
 
 import Tag from '@/shared/ui/Tag.vue'
@@ -12,7 +14,7 @@ import Tag from '@/shared/ui/Tag.vue'
 const statuses = {
   investigating: { label: '排查中', color: 'orange' },
   resolved: { label: '已解决', color: 'green' },
-  review: { label: '待复盘', color: 'blue' },
+  review: { label: '待跟进', color: 'green' },
 } as const
 
 function displayDate(value: string) {
@@ -24,6 +26,7 @@ const PAGE_SIZE = 20
 const route = useRoute()
 const router = useRouter()
 const bridge = getDesktopBridge()
+const projectStore = useProjectStore()
 const rows = ref<Issue[]>([])
 const total = ref(0)
 const page = ref(1)
@@ -42,6 +45,16 @@ watch(viewMode, () => viewport.value?.scrollTo({ top: 0 }))
 const editingId = ref<number | null>(null)
 const localQuery = ref('')
 const localHits = ref<LocalHit[]>([])
+interface TaskOption {
+  id: number
+  title: string
+  projectId: number
+  projectName: string
+}
+const taskOptions = ref<TaskOption[]>([])
+const taskOptionsLoading = ref(false)
+const taskOptionsLoaded = ref(false)
+const taskSearch = ref('')
 
 const empty = (): IssueInput => ({
   title: '',
@@ -66,6 +79,14 @@ const pageLabel = computed(() => `第 ${page.value} / ${totalPages.value} 页，
 const showingForm = computed(() => viewMode.value === 'create' || viewMode.value === 'edit')
 const formTitle = computed(() => (viewMode.value === 'edit' ? '编辑问题' : '记录问题'))
 const listInFlight = ref(false)
+const filteredTaskOptions = computed(() => {
+  const term = taskSearch.value.trim().toLowerCase()
+  if (!term) return taskOptions.value.slice(0, 60)
+  return taskOptions.value
+    .filter((item) => `${item.title} ${item.projectName}`.toLowerCase().includes(term))
+    .slice(0, 60)
+})
+const selectedTask = computed(() => taskOptions.value.find((item) => item.id === draft.value.taskId))
 
 function listParams() {
   return {
@@ -106,7 +127,46 @@ async function load() {
   }
 }
 
+async function loadTaskOptions() {
+  if (taskOptionsLoaded.value || taskOptionsLoading.value) return
+  taskOptionsLoading.value = true
+  try {
+    await projectStore.load(true)
+    const groups = await Promise.all(
+      projectStore.projects.map(async (project) => {
+        try {
+          const tasks = await taskApi.list(project.id)
+          return tasks.map<TaskOption>((task) => ({
+            id: Number(task.id),
+            title: task.title,
+            projectId: Number(project.id),
+            projectName: project.name,
+          }))
+        } catch {
+          return []
+        }
+      }),
+    )
+    taskOptions.value = groups.flat()
+    taskOptionsLoaded.value = true
+  } finally {
+    taskOptionsLoading.value = false
+  }
+}
+
+function selectTask(option: TaskOption) {
+  draft.value.taskId = option.id
+  taskSearch.value = ''
+}
+
+function clearTask() {
+  draft.value.taskId = null
+  taskSearch.value = ''
+}
+
 function returnToList() {
+  const returnIssueId = editingId.value
+  const returnToDetail = route.query.from === 'detail' && viewMode.value === 'edit' && returnIssueId
   error.value = ''
   viewMode.value = 'list'
   editingId.value = null
@@ -114,6 +174,11 @@ function returnToList() {
   timeline.value = []
   localHits.value = []
   localQuery.value = ''
+  taskSearch.value = ''
+  if (returnToDetail) {
+    void router.push(`/issues/${returnIssueId}`)
+    return
+  }
   if (route.query.new) {
     const next = { ...route.query }
     delete next.new
@@ -128,6 +193,8 @@ function beginCreate() {
   draft.value = empty()
   timeline.value = []
   localHits.value = []
+  taskSearch.value = ''
+  void loadTaskOptions()
 }
 
 async function edit(item: Issue) {
@@ -150,6 +217,7 @@ async function edit(item: Issue) {
     taskId: item.taskId,
     localRef: item.localRef,
   }
+  void loadTaskOptions()
   try {
     const detail = await workbenchApi.issue(item.id)
     if (editingId.value === item.id) timeline.value = detail.timeline
@@ -166,11 +234,16 @@ async function save() {
   }
   saving.value = true
   error.value = ''
+  const wantsTraceAfterCreate = route.query.trace === '1'
   try {
     if (viewMode.value === 'edit' && editingId.value) {
       await workbenchApi.updateIssue(editingId.value, draft.value)
     } else {
-      await workbenchApi.createIssue(draft.value)
+      const created = await workbenchApi.createIssue(draft.value)
+      if (wantsTraceAfterCreate) {
+        await router.replace(`/assistant?issue=${created.id}`)
+        return
+      }
     }
     returnToList()
     await load()
@@ -200,11 +273,33 @@ async function findLocal() {
   }
 }
 
-async function openLocal(id: string) {
-  try {
-    await bridge?.localOpen(id)
-  } catch {
-    error.value = '本机未授权此文件'
+function openTask(item: Issue) {
+  if (!item.taskId || !item.projectId) return
+  void router.push(`/p/${item.projectId}/task/${item.taskId}?from=/issues/${item.id}`)
+}
+
+function openLocalNote(item: Issue) {
+  if (!item.localRef || !bridge) return
+  void router.push({
+    path: '/local-library',
+    query: { note: item.localRef, from: `/issues/${item.id}` },
+  })
+}
+
+async function openFromQuery() {
+  if (route.query.new === '1') {
+    beginCreate()
+    return
+  }
+  const editId = Number(route.query.edit)
+  if (Number.isInteger(editId) && editId > 0 && editingId.value !== editId) {
+    try {
+      const detail = await workbenchApi.issue(editId)
+      await edit(detail.issue)
+      timeline.value = detail.timeline
+    } catch {
+      error.value = '待编辑的问题加载失败'
+    }
   }
 }
 
@@ -236,9 +331,25 @@ function goNext() {
   void load()
 }
 
-onMounted(() => {
-  if (route.query.new === '1') beginCreate()
-  void load()
+watch(
+  () => route.query.new,
+  (value) => {
+    if (value === '1' && !showingForm.value) beginCreate()
+  },
+)
+
+function onStewardChanged(): void {
+  if (!showingForm.value) void load()
+}
+
+onMounted(async () => {
+  window.addEventListener('workbench:steward-changed', onStewardChanged)
+  await openFromQuery()
+  if (!showingForm.value) await load()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('workbench:steward-changed', onStewardChanged)
 })
 </script>
 
@@ -250,13 +361,20 @@ onMounted(() => {
           <h1 class="text-2xl font-bold">线上问题记录</h1>
           <p class="text-sm text-[var(--text-muted)]">跟踪排查进度和复盘动作，敏感日志请保留在本地。</p>
         </div>
-        <button
-          v-if="!showingForm"
-          class="rounded bg-[var(--accent)] px-4 py-2 text-sm text-[var(--accent-contrast)]"
-          @click="beginCreate"
-        >
-          <Plus :size="16" />新增问题
-        </button>
+        <div v-if="!showingForm" class="flex flex-wrap items-center gap-2">
+          <button
+            class="rounded border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2 text-sm text-[var(--text)]"
+            @click="router.push('/assistant')"
+          >
+            <Sparkles :size="15" />排查助手
+          </button>
+          <button
+            class="rounded bg-[var(--accent)] px-4 py-2 text-sm text-[var(--accent-contrast)]"
+            @click="beginCreate"
+          >
+            <Plus :size="16" />新增问题
+          </button>
+        </div>
       </header>
 
       <p v-if="error && !showingForm" role="alert" class="text-[var(--danger)]">{{ error }}</p>
@@ -273,7 +391,7 @@ onMounted(() => {
             <option value="">全部状态</option>
             <option value="investigating">排查中</option>
             <option value="resolved">已解决</option>
-            <option value="review">待复盘</option>
+            <option value="review">待跟进</option>
           </select>
           <input
             v-model="from"
@@ -333,7 +451,12 @@ onMounted(() => {
                   :label="statuses[item.status]?.label || item.status"
                   :color="statuses[item.status]?.color || 'gray'"
                 />
-                <h3 class="font-semibold">{{ item.title }}</h3>
+                <button
+                  class="text-left font-semibold hover:text-[var(--accent)]"
+                  @click="router.push(`/issues/${item.id}`)"
+                >
+                  {{ item.title }}
+                </button>
                 <span class="text-xs text-muted">{{ item.systemName || '未分类' }}</span>
               </div>
               <p class="my-2 line-clamp-2 text-sm">
@@ -346,14 +469,12 @@ onMounted(() => {
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-4 text-[13px] text-accent">
+              <button @click="router.push(`/issues/${item.id}`)">查看详情</button>
               <button @click="edit(item)">编辑</button>
-              <button
-                v-if="item.taskId && item.projectId"
-                @click="router.push(`/p/${item.projectId}/task/${item.taskId}`)"
-              >
+              <button v-if="item.taskId && item.projectId" @click="openTask(item)">
                 关联任务
               </button>
-              <button v-if="item.localRef && bridge" @click="openLocal(item.localRef)">本地笔记</button>
+              <button v-if="item.localRef && bridge" @click="openLocalNote(item)">本地笔记</button>
               <span v-else-if="item.localRef">仅本机可打开</span>
               <button class="text-[var(--danger)]" @click="remove(item.id)">删除</button>
             </div>
@@ -485,25 +606,48 @@ onMounted(() => {
             <select v-model="draft.status" aria-label="状态" class="rounded border p-2 bg-[var(--bg-surface)]">
               <option value="investigating">排查中</option>
               <option value="resolved">已解决</option>
-              <option value="review">待复盘</option>
+              <option value="review">待跟进</option>
             </select>
           </label>
-          <label
-            >关联任务 ID
-            <input
-              :value="draft.taskId"
-              @input="
-                draft.taskId = ($event.target as HTMLInputElement).value
-                  ? ($event.target as HTMLInputElement).valueAsNumber
-                  : null
-              "
-              type="number"
-              min="1"
-              placeholder="关联任务 ID（可选）"
-              aria-label="关联任务 ID"
-              class="rounded border p-2 bg-[var(--bg-surface)]"
-            />
-          </label>
+          <div class="association-picker">
+            <span class="picker-label">关联任务 / 需求</span>
+            <div v-if="selectedTask" class="selected-association">
+              <span><strong>{{ selectedTask.title }}</strong> · {{ selectedTask.projectName }}</span>
+              <button type="button" @click="clearTask">清除关联</button>
+            </div>
+            <div v-else class="picker-search">
+              <input
+                v-model="taskSearch"
+                :disabled="taskOptionsLoading"
+                placeholder="搜索任务或需求标题、项目"
+                aria-label="搜索关联任务或需求"
+                class="min-w-0 flex-1 rounded border p-2 bg-[var(--bg-surface)]"
+              />
+              <span class="text-xs text-[var(--text-muted)]">
+                {{ taskOptionsLoading ? '读取中…' : `${filteredTaskOptions.length} 个可选` }}
+              </span>
+            </div>
+            <div
+              v-if="!selectedTask && (taskSearch || !taskOptionsLoading)"
+              class="association-options"
+              role="listbox"
+              aria-label="关联任务候选项"
+            >
+              <button
+                v-for="option in filteredTaskOptions"
+                :key="option.id"
+                type="button"
+                role="option"
+                @click="selectTask(option)"
+              >
+                <span>{{ option.title }}</span>
+                <small>{{ option.projectName }}</small>
+              </button>
+              <p v-if="!filteredTaskOptions.length && !taskOptionsLoading" class="picker-empty">
+                {{ taskSearch ? '没有匹配的任务或需求' : '项目里还没有任务；可先留空，稍后再关联。' }}
+              </p>
+            </div>
+          </div>
         </div>
         <div v-if="bridge" class="mt-3">
           <div class="flex flex-wrap gap-2">
@@ -550,3 +694,86 @@ onMounted(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.association-picker {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+.picker-label {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.picker-search,
+.selected-association {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.selected-association {
+  justify-content: space-between;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--accent-soft);
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 13px;
+}
+.selected-association button {
+  flex: none;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.association-options {
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-surface);
+}
+.association-options button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-strong);
+  font-size: 12.5px;
+  text-align: left;
+}
+.association-options button:hover {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+.association-options button:last-of-type {
+  border-bottom: 0;
+}
+.association-options small {
+  flex: none;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+.picker-empty {
+  padding: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .selected-association,
+  .picker-search {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .association-options button {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+</style>

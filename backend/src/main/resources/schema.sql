@@ -118,10 +118,14 @@ CREATE TABLE IF NOT EXISTS `inbox_task` (
   `done`                 TINYINT      NOT NULL DEFAULT 0,
   `converted_project_id` BIGINT,
   `converted_task_id`    BIGINT,
+  `scheduled_date`       VARCHAR(10),
+  `category`             VARCHAR(16),
+  `completed_at`         DATETIME,
   `created_at`           DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`           DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `deleted`              TINYINT      NOT NULL DEFAULT 0
 );
+-- idx_inbox_task_schedule 由 SchemaMigrator 在补列后创建，避免存量库先建索引时报 no such column
 
 -- 每日计划（定时任务 9:00/19:00 生成：早上挑选任务并钉截止日期，晚上聚焦与统计）
 -- kind：morning / evening；plan_date：yyyy-MM-dd；content：JSON（结构见 ReminderService）
@@ -227,11 +231,11 @@ CREATE TABLE IF NOT EXISTS `issue_timeline` (
 );
 CREATE INDEX IF NOT EXISTS `idx_issue_timeline_issue` ON `issue_timeline` (`issue_id`, `created_at`);
 
--- 云端资源只保存 HTTPS 链接；本地路径留在桌面端。
+-- 云端资源保存链接（http/https）或通用文本内容（令牌、命令等）；本地路径留在桌面端。
 CREATE TABLE IF NOT EXISTS `resource_link` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `name` VARCHAR(128) NOT NULL,
-  `url` VARCHAR(512) NOT NULL,
+  `url` VARCHAR(2048) NOT NULL,
   `description` VARCHAR(512),
   `category` VARCHAR(64),
   `tags` VARCHAR(256),
@@ -241,3 +245,67 @@ CREATE TABLE IF NOT EXISTS `resource_link` (
   `deleted` TINYINT NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS `idx_resource_link_project` ON `resource_link` (`project_id`);
+
+-- 学习关联：只引用既有任务和不透明的本地笔记标识，不复制任务或笔记正文
+CREATE TABLE IF NOT EXISTS `learning_track` (
+  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+  `name` VARCHAR(128) NOT NULL,
+  `summary` VARCHAR(512),
+  `task_id` INTEGER NOT NULL,
+  `local_ref` VARCHAR(64),
+  `next_step` VARCHAR(512),
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `deleted` TINYINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS `idx_learning_track_task` ON `learning_track` (`task_id`);
+
+-- 一句话学习计划：AI 预览确认后保存；不关联项目/任务，不向今日任务灌入
+CREATE TABLE IF NOT EXISTS `learning_plan` (
+  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+  `title` VARCHAR(120) NOT NULL,
+  `goal` TEXT NOT NULL,
+  `summary` VARCHAR(500),
+  `base` VARCHAR(300),
+  `daily_minutes` INTEGER,
+  `model` VARCHAR(128),
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `deleted` TINYINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS `idx_learning_plan_updated` ON `learning_plan` (`deleted`, `updated_at`);
+
+CREATE TABLE IF NOT EXISTS `learning_plan_step` (
+  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+  `plan_id` INTEGER NOT NULL,
+  `sort_order` INTEGER NOT NULL,
+  `title` VARCHAR(120) NOT NULL,
+  `action` TEXT NOT NULL,
+  `acceptance` TEXT NOT NULL,
+  `completed_at` DATETIME,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS `idx_learning_plan_step_plan` ON `learning_plan_step` (`plan_id`, `sort_order`);
+
+-- TraceBot 入口配置：仅保存公开 HTTPS 入口，不保存密钥
+CREATE TABLE IF NOT EXISTS `tracebot_config` (
+  `id` INTEGER PRIMARY KEY,
+  `entry_url` VARCHAR(512),
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- TraceBot 人工回填记录：幂等键防止重复写入时间线/状态
+CREATE TABLE IF NOT EXISTS `issue_tracebot_record` (
+  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+  `issue_id` INTEGER NOT NULL,
+  `idempotency_key` VARCHAR(64) NOT NULL,
+  `summary` TEXT NOT NULL,
+  `conclusion` TEXT NOT NULL,
+  `session_ref` VARCHAR(512),
+  `status_before` VARCHAR(16),
+  `status_after` VARCHAR(16),
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS `uq_issue_tracebot_key` ON `issue_tracebot_record` (`idempotency_key`);
+CREATE INDEX IF NOT EXISTS `idx_issue_tracebot_issue` ON `issue_tracebot_record` (`issue_id`, `created_at`);

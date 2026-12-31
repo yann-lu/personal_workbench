@@ -20,7 +20,27 @@ export const router = createRouter({
         {
           path: '',
           name: 'home',
-          component: () => import('@/features/home/WorkbenchHome.vue'),
+          component: () => import('@/features/home/TodayHub.vue'),
+        },
+        {
+          path: 'work',
+          name: 'work',
+          component: () => import('@/features/work/WorkPage.vue'),
+        },
+        {
+          path: 'knowledge',
+          name: 'knowledge',
+          component: () => import('@/features/knowledge/KnowledgePage.vue'),
+        },
+        {
+          path: 'learning',
+          name: 'learning',
+          component: () => import('@/features/learning/LearningPage.vue'),
+        },
+        {
+          path: 'toolbox',
+          name: 'toolbox',
+          component: () => import('@/features/toolbox/ToolboxPage.vue'),
         },
         {
           path: 'settings',
@@ -35,7 +55,7 @@ export const router = createRouter({
         {
           path: 'inbox',
           name: 'inbox',
-          component: () => import('@/features/inbox/InboxPage.vue'),
+          redirect: { path: '/today', query: { filter: 'unscheduled' } },
         },
         {
           path: 'capabilities',
@@ -48,7 +68,37 @@ export const router = createRouter({
           component: () => import('@/features/workbench/RequirementsPage.vue'),
         },
         { path: 'issues', name: 'issues', component: () => import('@/features/workbench/IssuesPage.vue') },
-        { path: 'resources', name: 'resources', component: () => import('@/features/workbench/ResourcesPage.vue') },
+        {
+          path: 'assistant',
+          name: 'assistant',
+          component: () => import('@/features/workbench/TraceBotPage.vue'),
+        },
+        {
+          path: 'steward',
+          name: 'steward',
+          component: () => import('@/features/steward/StewardPage.vue'),
+        },
+        {
+          path: 'issues/:id/trace',
+          name: 'tracebot',
+          redirect: (to) => ({
+            name: 'assistant',
+            query: { issue: String(to.params.id || '') },
+          }),
+        },
+        {
+          path: 'issues/:id',
+          name: 'issue-detail',
+          component: () => import('@/features/workbench/IssueDetailPage.vue'),
+        },
+        {
+          path: 'resources',
+          name: 'resources',
+          redirect: (to) => ({
+            name: 'knowledge',
+            query: { ...to.query, view: 'resources' },
+          }),
+        },
         { path: 'local-library', name: 'local-library', component: () => import('@/features/workbench/LocalLibraryPage.vue') },
         { path: 'search', name: 'search', component: () => import('@/features/workbench/UnifiedSearchPage.vue') },
         {

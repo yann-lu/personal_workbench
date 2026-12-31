@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useFieldStore } from '@/entities/field/store'
 import { useTaskStore } from '@/entities/task/store'
@@ -80,6 +80,18 @@ function ensureViewInUrl(viewList: View[]) {
 watch(projectId, () => {
   loadProject()
 }, { immediate: true })
+
+function onStewardChanged(): void {
+  void loadProject()
+}
+
+onMounted(() => {
+  window.addEventListener('workbench:steward-changed', onStewardChanged)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('workbench:steward-changed', onStewardChanged)
+})
 
 watch(viewIdParam, async (next, previous) => {
   if (next !== previous && next) {

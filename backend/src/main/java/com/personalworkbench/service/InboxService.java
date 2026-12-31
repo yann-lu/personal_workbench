@@ -32,6 +32,8 @@ public class InboxService {
     public List<Responses.InboxItemVO> list() {
         return inboxTaskMapper.selectList(new QueryWrapper<InboxTask>()
                         .eq("done", 0)
+                        .isNull("scheduled_date")
+                        .isNull("completed_at")
                         .orderByDesc("created_at", "id"))
                 .stream()
                 .map(Responses.InboxItemVO::of)

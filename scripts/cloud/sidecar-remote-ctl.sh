@@ -16,12 +16,27 @@ java_bin() {
   echo "java" >&2; exit 1
 }
 
+health_ok() {
+  curl -sf -m 5 "http://127.0.0.1:$WORKBENCH_REMOTE_SIDECAR_PORT/api/auth/login" \
+    -H 'Content-Type: application/json' \
+    -d '{"username":"admin","password":"admin123"}' >/dev/null 2>&1
+}
+
 is_up() {
-  [[ -f "$PIDF" ]] && kill -0 "$(cat "$PIDF")" 2>/dev/null
+  [[ -f "$PIDF" ]] && kill -0 "$(cat "$PIDF")" 2>/dev/null && health_ok
 }
 
 start() {
   if is_up; then echo "sidecar 已运行 pid=$(cat "$PIDF")"; return 0; fi
+  if [[ -f "$PIDF" ]]; then
+    old="$(cat "$PIDF" 2>/dev/null || true)"
+    if [[ -n "$old" ]] && kill -0 "$old" 2>/dev/null; then
+      kill "$old" 2>/dev/null || true
+      sleep 1
+      kill -9 "$old" 2>/dev/null || true
+    fi
+    rm -f "$PIDF"
+  fi
   mkdir -p "$(dirname "$LOG")" "$(dirname "$PIDF")"
   nohup "$(java_bin)" -jar "$JAR" \
     --server.address=127.0.0.1 \
@@ -45,7 +60,11 @@ start() {
 }
 
 stop() {
-  if is_up; then kill "$(cat "$PIDF")" && rm -f "$PIDF"; echo stopped; else echo "未运行"; fi
+  if [[ -f "$PIDF" ]] && kill -0 "$(cat "$PIDF" 2>/dev/null || true)" 2>/dev/null; then
+    kill "$(cat "$PIDF")" && rm -f "$PIDF"; echo stopped
+  else
+    rm -f "$PIDF"; echo "未运行"
+  fi
 }
 
 restart() { stop || true; start; }

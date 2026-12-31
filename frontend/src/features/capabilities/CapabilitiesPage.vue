@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { Blocks, Braces, Plus, Search, Sparkles, Upload } from 'lucide-vue-next'
 import type {
   Capability,
@@ -28,6 +29,7 @@ type TypeFilter = 'all' | CapabilityType
 
 const toastStore = useToastStore()
 const bridge = getDesktopBridge()
+const route = useRoute()
 
 const capabilities = ref<Capability[]>([])
 const loading = ref(false)
@@ -113,7 +115,20 @@ async function load(): Promise<void> {
   }
 }
 
+function applyQueryFilters(): void {
+  const type = route.query.type
+  if (type === 'mcp' || type === 'skill' || type === 'function') activeType.value = type
+}
+
+function openRequestedCapability(): void {
+  const id = route.query.capabilityId
+  if (typeof id !== 'string' || !id) return
+  const target = capabilities.value.find((item) => item.id === id)
+  if (target) openDetail(target)
+}
+
 onMounted(async () => {
+  applyQueryFilters()
   if (bridge) {
     try {
       desktopInfo.value = await bridge.info()
@@ -122,6 +137,7 @@ onMounted(async () => {
     }
   }
   await load()
+  openRequestedCapability()
 })
 
 function openCreate(type?: CapabilityType): void {

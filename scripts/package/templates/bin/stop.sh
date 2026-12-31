@@ -32,6 +32,7 @@ stop_pid_file() {
   fi
 }
 
+stop_watchdog
 stop_pid_file "$(tunnel_pid_file)" "SSH 隧道" "${WORKBENCH_LOCAL_PORT:-19080}" "ssh"
 stop_pid_file "$(local_pid_file)" "本地 JAR"
 stop_pid_file "$(caddy_pid_file)" "HTTPS 反向代理 (Caddy)" "${WORKBENCH_HTTPS_PORT:-18443}" "caddy"

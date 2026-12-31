@@ -2,9 +2,12 @@
 import EmptyState from '@/shared/ui/EmptyState.vue'
 import Skeleton from '@/shared/ui/Skeleton.vue'
 import { Plus, SlidersHorizontal, RotateCcw } from 'lucide-vue-next'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '@/entities/project/store'
+import { useFieldStore } from '@/entities/field/store'
+import { useTaskStore } from '@/entities/task/store'
+import { useToastStore } from '@/shared/ui/toast-store'
 import {
   workbenchApi,
   type Requirement,
@@ -19,6 +22,9 @@ const PAGE_SIZE = 20
 const router = useRouter()
 const route = useRoute()
 const projects = useProjectStore()
+const fieldStore = useFieldStore()
+const taskStore = useTaskStore()
+const toastStore = useToastStore()
 const bridge = getDesktopBridge()
 
 const rows = ref<Requirement[]>([])
@@ -27,10 +33,16 @@ const page = ref(1)
 const loading = ref(false)
 const error = ref('')
 const saving = ref(false)
+const deleting = ref(false)
 const projectId = ref<number | ''>('')
 const keyword = ref('')
 const detail = ref<RequirementDetail | null>(null)
 const detailLoading = ref(false)
+const sourceBack = computed(() => {
+  const from = route.query.from
+  if (typeof from !== 'string' || !from.startsWith('/') || from.startsWith('//')) return null
+  return { path: from, label: from.startsWith('/issues/') ? '返回问题' : '返回来源' }
+})
 
 type ViewMode = 'list' | 'detail' | 'create' | 'edit'
 const viewMode = ref<ViewMode>('list')
@@ -56,6 +68,12 @@ const empty = (): RequirementInput => ({
 
 const draft = ref<RequirementInput>(empty())
 const listInFlight = ref(false)
+const statusOptions = computed(() => {
+  if (!draft.value.projectId) return []
+  return fieldStore
+    .fields(String(draft.value.projectId))
+    .find((field) => field.isBuiltin && field.name === 'status')?.options || []
+})
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 const pageLabel = computed(() => `第 ${page.value} / ${totalPages.value} 页，共 ${total.value} 条`)
@@ -106,6 +124,15 @@ async function load() {
   }
 }
 
+async function loadStatusOptions(projectId: number) {
+  if (!projectId) return
+  try {
+    await fieldStore.loadFor(String(projectId))
+  } catch {
+    // 状态未加载时仍可保留已选值，不阻断需求编辑。
+  }
+}
+
 async function openDetail(taskId: number) {
   viewMode.value = 'detail'
   editingTaskId.value = taskId
@@ -113,9 +140,13 @@ async function openDetail(taskId: number) {
   error.value = ''
   try {
     const result = await workbenchApi.requirementDetail(taskId)
-    if (editingTaskId.value !== taskId) return
+    if (editingTaskId.value !== taskId || route.name !== 'requirements') return
     detail.value = result
-    void router.replace({ name: 'requirements', params: { taskId: String(taskId) } })
+    void router.replace({
+      name: 'requirements',
+      params: { taskId: String(taskId) },
+      query: route.query.from ? { from: String(route.query.from) } : undefined,
+    })
   } catch {
     if (editingTaskId.value !== taskId) return
     error.value = '详情加载失败'
@@ -126,6 +157,11 @@ async function openDetail(taskId: number) {
 }
 
 function returnToList() {
+  const returnSource = sourceBack.value
+  if (returnSource && viewMode.value === 'detail') {
+    void router.push(returnSource.path)
+    return
+  }
   error.value = ''
   viewMode.value = 'list'
   editingTaskId.value = null
@@ -149,6 +185,7 @@ function beginCreate() {
   editingTaskId.value = null
   detail.value = null
   draft.value = empty()
+  if (draft.value.projectId) void loadStatusOptions(draft.value.projectId)
 }
 
 async function beginEditFromDetail() {
@@ -167,6 +204,7 @@ async function beginEditFromDetail() {
     localRef: detail.value.localRef,
     statusOptionId: detail.value.statusOptionId || '',
   }
+  void loadStatusOptions(draft.value.projectId)
 }
 
 async function save() {
@@ -188,6 +226,26 @@ async function save() {
   }
 }
 
+async function removeRequirement() {
+  if (!detail.value || deleting.value) return
+  if (!window.confirm(`删除需求「${detail.value.title}」？关联任务会一并删除，此操作不可撤销。`)) return
+  deleting.value = true
+  error.value = ''
+  try {
+    await taskStore.remove(String(detail.value.taskId))
+    toastStore.success('需求已删除')
+    viewMode.value = 'list'
+    editingTaskId.value = null
+    detail.value = null
+    await router.replace({ name: 'requirements', params: { taskId: '' } })
+    await load()
+  } catch {
+    error.value = '需求删除失败，请稍后重试'
+  } finally {
+    deleting.value = false
+  }
+}
+
 async function findLocal() {
   if (!bridge) return
   try {
@@ -195,6 +253,24 @@ async function findLocal() {
   } catch {
     error.value = '本地索引不可用'
   }
+}
+
+function openLinkedIssue(issueId: number) {
+  if (!detail.value) return
+  void router.push(`/issues/${issueId}?from=/requirements/${detail.value.taskId}`)
+}
+
+function openLinkedTask(taskId: number) {
+  if (!detail.value) return
+  void router.push(`/p/${detail.value.projectId}/task/${taskId}?from=/requirements/${detail.value.taskId}`)
+}
+
+function openLocalNote() {
+  if (!detail.value?.localRef || !bridge) return
+  void router.push({
+    path: '/local-library',
+    query: { note: detail.value.localRef, from: `/requirements/${detail.value.taskId}` },
+  })
 }
 
 const hasFilters = computed(() => Boolean(projectId.value || keyword.value))
@@ -224,6 +300,7 @@ function goNext() {
 watch(
   () => route.params.taskId,
   (id) => {
+    if (route.name !== 'requirements') return
     if (!id && viewMode.value === 'detail') returnToList()
     else if (id && viewMode.value === 'list') {
       void openDetail(Number(id))
@@ -231,7 +308,24 @@ watch(
   },
 )
 
+watch(
+  () => draft.value.projectId,
+  (id) => {
+    if (id) void loadStatusOptions(id)
+  },
+)
+
+function onStewardChanged(): void {
+  if (showingForm.value) return
+  if (showingDetail.value && route.params.taskId) {
+    void openDetail(Number(route.params.taskId))
+  } else {
+    void load()
+  }
+}
+
 onMounted(async () => {
+  window.addEventListener('workbench:steward-changed', onStewardChanged)
   try {
     await projects.load()
   } catch {
@@ -242,6 +336,10 @@ onMounted(async () => {
     beginCreate()
   } else if (route.params.taskId) await openDetail(Number(route.params.taskId))
   else void load()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('workbench:steward-changed', onStewardChanged)
 })
 </script>
 
@@ -353,9 +451,18 @@ onMounted(async () => {
 
       <section v-else-if="showingDetail" class="record-detail space-y-4 panel">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <button class="text-sm text-[var(--text-muted)]" @click="returnToList">← 返回列表</button>
+          <button class="text-sm text-[var(--text-muted)]" @click="returnToList">
+            ← {{ sourceBack?.label || '返回列表' }}
+          </button>
           <div v-if="detail && !detailLoading" class="flex gap-2">
             <button class="rounded border px-3 py-1.5 text-sm" @click="beginEditFromDetail">编辑</button>
+            <button
+              class="rounded border px-3 py-1.5 text-sm text-[var(--danger)]"
+              :disabled="deleting"
+              @click="removeRequirement"
+            >
+              {{ deleting ? '删除中…' : '删除' }}
+            </button>
             <a
               v-if="detail?.requirementUrl"
               :href="detail.requirementUrl"
@@ -373,7 +480,7 @@ onMounted(async () => {
         <template v-else-if="detail">
           <h2 class="text-xl font-bold">{{ detail.title }}</h2>
           <p class="text-sm text-[var(--text-muted)]">
-            {{ detail.projectName }} · {{ detail.statusName || detail.statusOptionId || '状态未设' }}
+            {{ detail.projectName }} · {{ detail.statusName || '状态未设' }}
           </p>
           <div v-if="showMarkdownBody" class="md-body" v-html="detailMarkdownHtml" />
           <dl v-else class="grid gap-3 text-sm md:grid-cols-2">
@@ -408,7 +515,7 @@ onMounted(async () => {
               v-for="issue in detail.linkedIssues"
               :key="issue.id"
               class="mr-3 block text-left text-sm text-[var(--accent)]"
-              @click="router.push(`/issues?taskId=${detail.taskId}`)"
+              @click="openLinkedIssue(issue.id)"
             >
               {{ issue.title }} <span class="text-[var(--text-muted)]">({{ issue.context }})</span>
             </button>
@@ -419,13 +526,15 @@ onMounted(async () => {
               v-for="task in detail.linkedTasks"
               :key="task.id"
               class="mr-3 block text-left text-sm text-[var(--accent)]"
-              @click="router.push(`/p/${detail.projectId}/task/${task.id}`)"
+              @click="openLinkedTask(task.id)"
             >
               {{ task.title }}
             </button>
           </div>
           <div class="flex flex-wrap gap-3 text-sm">
-            <button @click="router.push(`/p/${detail.projectId}/task/${detail.taskId}`)">在项目任务中打开</button>
+            <button v-if="detail.localRef && bridge" @click="openLocalNote">打开关联本地笔记</button>
+            <span v-else-if="detail.localRef" class="text-[var(--text-muted)]">关联笔记仅桌面端可打开</span>
+            <button @click="openLinkedTask(detail.taskId)">在项目任务中打开</button>
             <button @click="router.push(`/issues?taskId=${detail.taskId}&new=1`)">记录问题</button>
           </div>
         </template>
@@ -512,14 +621,19 @@ onMounted(async () => {
               class="rounded border p-2 bg-[var(--bg-surface)]"
             />
           </label>
-          <label
-            >状态选项
-            <input
+          <label>
+            状态
+            <select
               v-model="draft.statusOptionId"
-              placeholder="状态选项 id（可选，与项目看板一致）"
-              aria-label="状态选项"
+              aria-label="状态"
               class="rounded border p-2 bg-[var(--bg-surface)]"
-            />
+              :disabled="!draft.projectId"
+            >
+              <option value="">状态未设</option>
+              <option v-for="option in statusOptions" :key="option.id" :value="option.id">
+                {{ option.name }}
+              </option>
+            </select>
           </label>
         </div>
         <div v-if="bridge" class="mt-3 space-y-2">

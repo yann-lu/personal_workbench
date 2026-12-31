@@ -1,180 +1,307 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import {
+  Bug,
+  ClipboardList,
   CornerDownLeft,
-  FilePlus2,
-  Home,
-  Inbox,
+  FileText,
+  Folder,
+  Link2,
+  ListChecks,
   Moon,
+  Plus,
   Search,
   Sun,
+  Wrench,
 } from 'lucide-vue-next'
 import { useUiStore } from '@/stores/ui'
 import { useProjectStore } from '@/entities/project/store'
-import { useTaskStore } from '@/entities/task/store'
-import { useInboxStore } from '@/entities/inbox/store'
 import { useThemeStore } from '@/stores/theme'
-import { useToastStore } from '@/shared/ui/toast-store'
+import { workbenchApi, type CloudHit } from '@/entities/workbench/api'
+import { getDesktopBridge, type LocalHit } from '@/shared/lib/desktop'
+import { getToken } from '@/shared/lib/http'
 
 const uiStore = useUiStore()
 const projectStore = useProjectStore()
-const taskStore = useTaskStore()
-const inboxStore = useInboxStore()
 const themeStore = useThemeStore()
-const toastStore = useToastStore()
 const router = useRouter()
+const bridge = getDesktopBridge()
 
 const query = ref('')
 const activeIndex = ref(0)
 const inputRef = ref<HTMLInputElement | null>(null)
+const cloudEnabled = ref(!bridge)
+const cloudHits = ref<CloudHit[]>([])
+const localHits = ref<LocalHit[]>([])
+const searching = ref(false)
+const cloudError = ref('')
+const localError = ref('')
+let debounceTimer: number | undefined
+let requestSeq = 0
 
 interface CmdEntry {
   id: string
-  kind: 'project' | 'task' | 'action'
+  kind: 'issue' | 'requirement' | 'task' | 'project' | 'resource' | 'note' | 'action'
   title: string
   subtitle: string
-  /** 可选：覆盖 kind 默认图标 */
-  icon?: Component
-  run: () => void
+  excerpt?: string
+  icon: Component
+  run: () => void | Promise<void>
 }
 
 function fuzzyMatch(text: string, q: string): boolean {
   if (!q) return true
-  const t = text.toLowerCase()
+  const normalized = text.toLowerCase()
+  const term = q.toLowerCase()
+  if (normalized.includes(term)) return true
   let i = 0
-  for (const ch of t) {
-    if (ch === q[i].toLowerCase()) i++
-    if (i === q.length) return true
+  for (const ch of normalized) {
+    if (ch === term[i]) i++
+    if (i === term.length) return true
   }
   return false
+}
+
+function openCloudHit(hit: CloudHit): void {
+  if (hit.source === 'project') void router.push(`/p/${hit.id}`)
+  else if (hit.source === 'task' && hit.projectId) void router.push(`/p/${hit.projectId}/task/${hit.id}`)
+  else if (hit.source === 'requirement') void router.push(`/requirements/${hit.id}`)
+  else if (hit.source === 'issue') void router.push(`/issues/${hit.id}`)
+  else if (hit.source === 'resource') void router.push('/resources')
+}
+
+const sourceLabels: Record<CloudHit['source'], string> = {
+  project: '项目',
+  task: '任务',
+  requirement: '需求',
+  issue: '问题',
+  resource: '资源',
+}
+
+const sourceIcons: Record<CloudHit['source'], Component> = {
+  project: Folder,
+  task: ListChecks,
+  requirement: ClipboardList,
+  issue: Bug,
+  resource: Link2,
+}
+
+const sourcePriority: Record<CloudHit['source'], number> = {
+  issue: 0,
+  requirement: 1,
+  task: 2,
+  project: 3,
+  resource: 4,
 }
 
 const entries = computed<CmdEntry[]>(() => {
   const q = query.value.trim()
   const list: CmdEntry[] = []
 
-  // 快速捕获：有输入时首条固定为「记到收件箱」，排在项目/任务搜索结果之前
-  if (q) {
+  if (!q) {
+    const actions: CmdEntry[] = [
+      {
+        id: 'a-new-issue',
+        kind: 'action',
+        title: '记录问题',
+        subtitle: '工作 · 问题记录',
+        icon: Bug,
+        run: () => router.push('/issues?new=1'),
+      },
+      {
+        id: 'a-new-req',
+        kind: 'action',
+        title: '记录需求',
+        subtitle: '工作 · 需求',
+        icon: ClipboardList,
+        run: () => router.push('/requirements?new=1'),
+      },
+      {
+        id: 'a-learning',
+        kind: 'action',
+        title: '打开学习',
+        subtitle: '一句话生成学习计划',
+        icon: FileText,
+        run: () => router.push('/learning'),
+      },
+      {
+        id: 'a-toolbox',
+        kind: 'action',
+        title: '打开 AI 工具箱',
+        subtitle: 'Skill / MCP / 项目 / 评测',
+        icon: Wrench,
+        run: () => router.push('/toolbox'),
+      },
+      {
+        id: 'a-theme',
+        kind: 'action',
+        title: themeStore.mode === 'light' ? '切换深色主题' : '切换浅色主题',
+        subtitle: '外观',
+        icon: themeStore.mode === 'light' ? Moon : Sun,
+        run: () => themeStore.toggle(),
+      },
+    ]
+    return actions
+  }
+
+  for (const hit of [...cloudHits.value].sort((a, b) => sourcePriority[a.source] - sourcePriority[b.source])) {
     list.push({
-      id: 'a-inbox-capture',
-      kind: 'action',
-      title: `把「${q}」记到收件箱`,
-      subtitle: '收件箱 · 稍后整理',
-      icon: Inbox,
-      run: async () => {
-        try {
-          await inboxStore.capture(q)
-          toastStore.success('已记到收件箱')
-        } catch {
-          toastStore.error('记录失败，请稍后重试')
-        }
+      id: `c-${hit.source}-${hit.id}`,
+      kind: hit.source,
+      title: hit.title,
+      subtitle: [sourceLabels[hit.source], hit.context].filter(Boolean).join(' · '),
+      excerpt: hit.excerpt,
+      icon: sourceIcons[hit.source],
+      run: () => openCloudHit(hit),
+    })
+  }
+
+  for (const hit of localHits.value) {
+    list.push({
+      id: `l-${hit.id}`,
+      kind: 'note',
+      title: hit.title,
+      subtitle: `${hit.kind === 'work' ? '工作笔记' : '学习笔记'} · ${hit.root}`,
+      excerpt: hit.excerpt,
+      icon: FileText,
+      run: () => {
+        void router.push({ path: '/local-library', query: { note: hit.id, from: '/' } })
       },
     })
   }
 
-  const projects = projectStore.active.slice().sort((a, b) => {
-    const ra = uiStore.recent.indexOf(a.id)
-    const rb = uiStore.recent.indexOf(b.id)
-    if (ra === -1 && rb === -1) return a.sort - b.sort
-    if (ra === -1) return 1
-    if (rb === -1) return -1
-    return ra - rb
-  })
-
-  for (const project of projects) {
-    if (fuzzyMatch(project.name, q)) {
-      list.push({
-        id: `p-${project.id}`,
-        kind: 'project',
-        title: project.name,
-        subtitle: '项目',
-        run: () => {
-          uiStore.pushRecent(project.id)
-          router.push(`/p/${project.id}`)
-        },
-      })
-    }
-  }
-
-  for (const project of projects) {
-    for (const task of taskStore.tasks(project.id)) {
-      if (fuzzyMatch(task.title, q)) {
-        list.push({
-          id: `t-${task.id}`,
-          kind: 'task',
-          title: task.title,
-          subtitle: project.name,
-          run: () => {
-            uiStore.pushRecent(project.id)
-            router.push(`/p/${project.id}/task/${task.id}`)
-          },
-        })
-      }
-    }
-  }
-
-  const actions: CmdEntry[] = [
-    {
-      id: 'a-new-task',
-      kind: 'action',
-      title: '新建任务',
-      subtitle: '在当前项目中创建',
-      run: async () => {
-        const recentId = uiStore.recent[0] ?? projects[0]?.id
-        if (!recentId) {
-          toastStore.error('请先创建项目')
-          return
-        }
-        const task = await taskStore.create(recentId, { title: '未命名任务' })
-        router.push(`/p/${recentId}/task/${task.id}`)
+  const projectMatches = projectStore.active
+    .filter((project) => fuzzyMatch(project.name, q))
+    .slice(0, 4)
+    .map<CmdEntry>((project) => ({
+      id: `p-${project.id}`,
+      kind: 'project',
+      title: project.name,
+      subtitle: '项目',
+      icon: Folder,
+      run: () => {
+        void router.push(`/p/${project.id}`)
       },
-    },
-    {
-      id: 'a-home',
-      kind: 'action',
-      title: '回到首页',
-      subtitle: '跳转最近项目',
-      run: () => router.push('/'),
-    },
-    {
-      id: 'a-theme',
-      kind: 'action',
-      title: themeStore.mode === 'light' ? '切换深色主题' : '切换浅色主题',
-      subtitle: '外观',
-      run: () => themeStore.toggle(),
-    },
-  ]
-  const matchingActions = actions.filter((a) => fuzzyMatch(a.title, q))
-  if (!q) {
-    return [...matchingActions, ...list].slice(0, 40)
+    }))
+  const existing = new Set(list.map((entry) => `${entry.kind}:${entry.title}`))
+  for (const entry of projectMatches) {
+    if (!existing.has(`${entry.kind}:${entry.title}`)) list.push(entry)
   }
-  return [...list, ...matchingActions].slice(0, 40)
+
+  return list
 })
 
-function reset() {
-  query.value = ''
-  activeIndex.value = 0
+async function runSearch(term: string): Promise<void> {
+  const seq = ++requestSeq
+  cloudError.value = ''
+  localError.value = ''
+  if (!term) {
+    cloudHits.value = []
+    localHits.value = []
+    searching.value = false
+    return
+  }
+  searching.value = true
+  const jobs: Promise<void>[] = []
+  if (cloudEnabled.value) {
+    jobs.push(
+      workbenchApi
+        .search(term)
+        .then((hits) => {
+          if (seq === requestSeq) cloudHits.value = hits
+        })
+        .catch(() => {
+          if (seq === requestSeq) {
+            cloudHits.value = []
+            cloudError.value = '云端搜索暂不可用'
+          }
+        }),
+    )
+  } else {
+    cloudHits.value = []
+  }
+  if (bridge) {
+    jobs.push(
+      bridge
+        .localSearch(term)
+        .then((hits) => {
+          if (seq === requestSeq) localHits.value = hits
+        })
+        .catch(() => {
+          if (seq === requestSeq) {
+            localHits.value = []
+            localError.value = '本地索引不可用，请检查目录授权与可信来源'
+          }
+        }),
+    )
+  } else {
+    localHits.value = []
+  }
+  await Promise.all(jobs)
+  if (seq === requestSeq) searching.value = false
 }
 
-async function openPalette() {
+function scheduleSearch(): void {
+  if (debounceTimer) window.clearTimeout(debounceTimer)
+  const term = query.value.trim()
+  if (!term) {
+    requestSeq++
+    cloudHits.value = []
+    localHits.value = []
+    searching.value = false
+    activeIndex.value = 0
+    return
+  }
+  searching.value = true
+  debounceTimer = window.setTimeout(() => {
+    void runSearch(term)
+  }, 180)
+}
+
+watch(query, () => {
+  activeIndex.value = 0
+  scheduleSearch()
+})
+watch(cloudEnabled, () => {
+  if (query.value.trim()) scheduleSearch()
+})
+watch(
+  () => entries.value.length,
+  (length) => {
+    if (activeIndex.value >= length) activeIndex.value = Math.max(0, length - 1)
+  },
+)
+
+function reset(): void {
+  query.value = ''
+  activeIndex.value = 0
+  cloudHits.value = []
+  localHits.value = []
+  cloudError.value = ''
+  localError.value = ''
+  searching.value = false
+  requestSeq++
+}
+
+async function openPalette(): Promise<void> {
   reset()
   await nextTick()
   inputRef.value?.focus()
 }
 
-function close() {
+function close(): void {
   uiStore.closeCommandPalette()
 }
 
-function executeSelected() {
+function executeSelected(): void {
   const entry = entries.value[activeIndex.value]
   if (!entry) return
   close()
-  entry.run()
+  void entry.run()
 }
 
-function onKeydown(e: KeyboardEvent) {
+function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'ArrowDown') {
     e.preventDefault()
     activeIndex.value = Math.min(entries.value.length - 1, activeIndex.value + 1)
@@ -189,23 +316,31 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-function globalKey(e: KeyboardEvent) {
+function globalKey(e: KeyboardEvent): void {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
-    uiStore.openCommandPalette()
+    if (uiStore.commandPaletteOpen) close()
+    else uiStore.openCommandPalette()
   }
+  if (e.key === 'Escape' && uiStore.commandPaletteOpen) close()
 }
 
-import { watch } from 'vue'
-watch(() => uiStore.commandPaletteOpen, (open) => {
-  if (open) void openPalette()
+watch(
+  () => uiStore.commandPaletteOpen,
+  (open) => {
+    if (!open) return
+    void openPalette()
+    if (getToken() && projectStore.loaded === false) projectStore.load().catch(() => {})
+  },
+)
+
+onMounted(() => {
+  document.addEventListener('keydown', globalKey)
 })
-watch(query, () => (activeIndex.value = 0))
-
-onMounted(() => document.addEventListener('keydown', globalKey))
-onBeforeUnmount(() => document.removeEventListener('keydown', globalKey))
-
-const kindIcons = { project: Home, task: FilePlus2, action: CornerDownLeft }
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', globalKey)
+  if (debounceTimer) window.clearTimeout(debounceTimer)
+})
 </script>
 
 <template>
@@ -213,65 +348,128 @@ const kindIcons = { project: Home, task: FilePlus2, action: CornerDownLeft }
     <Transition name="cmdk">
       <div
         v-if="uiStore.commandPaletteOpen"
-        class="fixed inset-0 z-[160] flex items-start justify-center p-4 pt-[14vh]"
+        class="fixed inset-0 z-[160] flex items-start justify-center p-4 pt-[12vh]"
         @pointerdown.self="close"
       >
-        <div class="absolute inset-0 bg-black/25 backdrop-blur-[2px]" />
-        <div
-          class="relative w-full max-w-[600px] overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--bg-surface)] shadow-[var(--shadow-pop)] anim-pop"
+        <div class="absolute inset-0 bg-black/25" @click="close" />
+        <section
+          class="v2-palette relative w-full max-w-[640px] overflow-hidden rounded-[16px] border border-[var(--border)] bg-[var(--bg-surface)] shadow-[var(--shadow-pop)]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="全局搜索"
         >
-          <div class="flex items-center gap-2.5 border-b border-[var(--border)] px-4 h-12">
-            <Search :size="17" class="text-[var(--text-muted)]" />
+          <div class="flex h-13 items-center gap-2.5 border-b border-[var(--border)] px-4">
+            <Search :size="17" class="shrink-0 text-[var(--text-muted)]" />
             <input
               ref="inputRef"
               v-model="query"
-              class="flex-1 bg-transparent text-[14.5px] outline-none placeholder:text-[var(--text-faint)]"
-              placeholder="搜索项目、任务，或输入命令…"
+              class="h-12 min-w-0 flex-1 bg-transparent text-[14.5px] text-[var(--text-strong)] outline-none placeholder:text-[var(--text-faint)]"
+              placeholder="搜索问题、需求、任务、项目、资源或本机笔记…"
+              role="combobox"
+              aria-expanded="true"
+              aria-controls="v2-palette-results"
               @keydown="onKeydown"
             />
-            <kbd class="rounded-[8px] border border-[var(--border)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">ESC</kbd>
+            <span v-if="searching" class="text-[11px] text-[var(--text-faint)]">搜索中…</span>
+            <kbd class="v2-palette-kbd">ESC</kbd>
           </div>
 
-          <div class="max-h-[46vh] overflow-y-auto p-1.5">
+          <div id="v2-palette-results" class="max-h-[52vh] overflow-y-auto p-1.5" role="listbox">
+            <p v-if="cloudError || localError" class="px-3 py-2 text-[12px] text-[var(--tag-orange-text)]">
+              {{ [cloudError, localError].filter(Boolean).join('；') }}
+            </p>
             <button
               v-for="(entry, i) in entries"
               :key="entry.id"
-              class="flex w-full items-center gap-3 rounded-[8px] px-3 h-10 text-left transition-colors"
-              :class="i === activeIndex ? 'bg-[var(--bg-selected)]' : ''"
+              class="v2-palette-row"
+              :class="{ active: i === activeIndex }"
+              role="option"
+              :aria-selected="i === activeIndex"
               @mousemove="activeIndex = i"
-              @click="entry.run(); close()"
+              @click="executeSelected()"
             >
-              <component
-                :is="entry.icon ?? kindIcons[entry.kind]"
-                :size="15"
-                :class="i === activeIndex ? 'text-[var(--accent)]' : 'text-[var(--text-faint)]'"
-              />
-              <span class="flex-1 truncate text-[13px]" :class="i === activeIndex ? 'font-semibold text-[var(--text-strong)]' : 'text-[var(--text)]'">
-                {{ entry.title }}
+              <span class="v2-palette-icon">
+                <component :is="entry.icon" :size="15" />
               </span>
-              <span class="text-[12px] text-[var(--text-faint)]">{{ entry.subtitle }}</span>
+              <span class="min-w-0 flex-1 text-left">
+                <span class="block truncate text-[13px] font-semibold text-[var(--text-strong)]">
+                  {{ entry.title }}
+                </span>
+                <span v-if="entry.excerpt" class="mt-0.5 block truncate text-[11.5px] text-[var(--text-muted)]">
+                  {{ entry.excerpt }}
+                </span>
+              </span>
+              <span class="shrink-0 text-right text-[11px] text-[var(--text-faint)]">{{ entry.subtitle }}</span>
             </button>
-            <p v-if="entries.length === 0" class="py-10 text-center text-[13px] text-[var(--text-faint)]">
-              没有匹配的结果
+            <p v-if="query.trim() && entries.length <= 1 && !searching" class="py-9 text-center text-[13px] text-[var(--text-muted)]">
+              没有匹配的记录
+            </p>
+            <p v-if="!query.trim()" class="px-3 pt-2 pb-1 text-[11px] text-[var(--text-faint)]">
+              输入关键词后按回车直达记录；问题命中会打开只读详情。
             </p>
           </div>
 
-          <div class="flex items-center gap-3 border-t border-[var(--border)] px-4 py-2 text-[11px] text-[var(--text-faint)]">
-            <span class="flex items-center gap-1">↑↓ 选择</span>
-            <span class="flex items-center gap-1">↵ 执行</span>
-            <span class="flex-1" />
-            <component :is="themeStore.mode === 'light' ? Moon : Sun" :size="12" />
+          <div class="flex flex-wrap items-center gap-3 border-t border-[var(--border)] px-4 py-2.5 text-[11px] text-[var(--text-faint)]">
+            <span>↑↓ 选择</span>
+            <span>↵ 打开</span>
+            <label v-if="bridge" class="ml-auto flex cursor-pointer items-center gap-1.5">
+              <input v-model="cloudEnabled" type="checkbox" class="accent-[var(--accent)]" />
+              搜索云端（发送关键词）
+            </label>
+            <span v-else class="ml-auto">云端记录 + 浏览器可用的搜索范围</span>
           </div>
-        </div>
+        </section>
       </div>
     </Transition>
   </Teleport>
 </template>
 
 <style scoped>
+.v2-palette {
+  animation: pop-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.v2-palette-kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.v2-palette-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  transition: background-color 100ms ease;
+}
+.v2-palette-row.active {
+  background: var(--bg-selected);
+}
+.v2-palette-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+.v2-palette-row.active .v2-palette-icon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
 .cmdk-enter-active,
 .cmdk-leave-active {
-  transition: opacity var(--dur-pop) var(--ease-out);
+  transition: opacity 160ms ease;
 }
 .cmdk-enter-from,
 .cmdk-leave-to {

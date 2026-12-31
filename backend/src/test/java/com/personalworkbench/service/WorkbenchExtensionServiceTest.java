@@ -73,16 +73,44 @@ class WorkbenchExtensionServiceTest {
     }
 
     @Test
-    void should_reject_non_https_resource_and_search_valid_resource() {
+    void should_save_text_and_url_resources_and_keep_search_compatible() {
         assertThrows(BizException.class, () -> service.createResource(
-                new ResourceLinkRequest("坏链接", "file:///tmp/secret", null, null, null, null)));
-        var created = service.createResource(new ResourceLinkRequest("临时样本资源", "https://example.com/docs",
-                "样本说明", "文档", "测试", null));
-        assertTrue(Math.abs(Duration.between(created.updatedAt(), LocalDateTime.now(FieldValueCodec.ZONE))
+                new ResourceLinkRequest("空资源", "   ", null, null, null, null)));
+
+        var text = service.createResource(new ResourceLinkRequest("文本资源样本令牌", "Bearer sample-token-value",
+                "接口调试凭证", "令牌", "文本资源样本", null));
+        assertEquals("Bearer sample-token-value", text.url());
+        assertTrue(Math.abs(Duration.between(text.updatedAt(), LocalDateTime.now(FieldValueCodec.ZONE))
                 .toSeconds()) < 60);
-        assertTrue(service.search("临时样本").stream().anyMatch(hit -> hit.source().equals("resource")));
-        service.deleteResource(created.id());
-        assertFalse(service.search("临时样本").stream().anyMatch(hit -> hit.source().equals("resource")));
+        assertTrue(service.search("文本资源样本").stream().anyMatch(hit -> hit.source().equals("resource")));
+        assertFalse(service.search("sample-token-value").stream().anyMatch(hit -> hit.source().equals("resource")));
+
+        var http = service.createResource(new ResourceLinkRequest("HTTP 资源样本", "http://example.com/tool",
+                "内部工具", "工具", "文本资源样本", null));
+        assertEquals("http://example.com/tool", http.url());
+
+        var https = service.createResource(new ResourceLinkRequest("HTTPS 资源样本", "https://example.com/docs",
+                "样本说明", "文档", "文本资源样本", null));
+        assertEquals("https://example.com/docs", https.url());
+
+        var updated = service.updateResource(text.id(), new ResourceLinkRequest("文本资源样本令牌",
+                "https://example.com/updated", "已改为链接", "令牌", "文本资源样本", null));
+        assertEquals("https://example.com/updated", updated.url());
+
+        String now = LocalDateTime.now(FieldValueCodec.ZONE).toString();
+        jdbc.update("INSERT INTO resource_link (name, url, description, category, tags, created_at, updated_at)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "旧版资源样本", "https://legacy.example.com/doc", "旧数据", "文档", "文本资源样本", now, now);
+        Long legacyId = jdbc.queryForObject("SELECT id FROM resource_link WHERE name = ? ORDER BY id DESC LIMIT 1",
+                Long.class, "旧版资源样本");
+        var legacy = service.getResource(legacyId);
+        assertEquals("https://legacy.example.com/doc", legacy.url());
+
+        service.deleteResource(text.id());
+        service.deleteResource(http.id());
+        service.deleteResource(https.id());
+        service.deleteResource(legacyId);
+        assertFalse(service.search("文本资源样本").stream().anyMatch(hit -> hit.source().equals("resource")));
     }
 
     @Test

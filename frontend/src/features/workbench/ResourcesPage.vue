@@ -5,11 +5,14 @@ import { onMounted, ref } from 'vue'
 import { workbenchApi, type ResourceInput, type ResourceLink } from '@/entities/workbench/api'
 import { useProjectStore } from '@/entities/project/store'
 import { getDesktopBridge, type LocalResource } from '@/shared/lib/desktop'
+import { isHttpLink, isSensitiveResource, maskResourceValue } from '@/shared/lib/resource-value'
+import { useToastStore } from '@/shared/ui/toast-store'
 
 const loading = ref(true)
 const loadFailed = ref(false)
 const projects = useProjectStore()
 const bridge = getDesktopBridge()
+const toastStore = useToastStore()
 const localRows = ref<LocalResource[]>([])
 const localDraft = ref({ name: '', description: '', category: '', tags: '', projectId: null as number | null })
 const rows = ref<ResourceLink[]>([])
@@ -17,6 +20,9 @@ const error = ref('')
 const saving = ref(false)
 const editor = ref<HTMLElement>()
 const editing = ref<number | null>(null)
+const revealed = ref<Record<number, boolean>>({})
+const copiedId = ref<number | null>(null)
+let copiedTimer: number | undefined
 const empty = (): ResourceInput => ({
   name: '',
   url: '',
@@ -49,18 +55,18 @@ function resetEditor() {
 
 async function save() {
   if (saving.value) return
-  try {
-    const url = new URL(draft.value.url)
-    if (url.protocol !== 'https:' || url.username || url.password) throw new Error()
-  } catch {
-    error.value = '请填写有效的 HTTPS 链接，且不要包含账号密码'
+  const name = draft.value.name.trim()
+  const url = draft.value.url.trim()
+  if (!name || !url) {
+    error.value = '请填写名称与资源值'
     return
   }
   saving.value = true
   error.value = ''
   try {
-    if (editing.value) await workbenchApi.updateResource(editing.value, draft.value)
-    else await workbenchApi.createResource(draft.value)
+    const payload: ResourceInput = { ...draft.value, name, url }
+    if (editing.value) await workbenchApi.updateResource(editing.value, payload)
+    else await workbenchApi.createResource(payload)
     resetEditor()
     await load()
   } catch (e) {
@@ -77,9 +83,9 @@ function edit(item: ResourceLink) {
   draft.value = {
     name: item.name,
     url: item.url,
-    description: item.description,
-    category: item.category,
-    tags: item.tags,
+    description: item.description ?? '',
+    category: item.category ?? '',
+    tags: item.tags ?? '',
     projectId: item.projectId,
   }
 }
@@ -92,6 +98,58 @@ async function remove(id: number) {
     await load()
   } catch {
     error.value = '删除失败'
+  }
+}
+
+function isLink(item: ResourceLink) {
+  return isHttpLink(item.url)
+}
+
+function linkHref(item: ResourceLink) {
+  return item.url.trim()
+}
+
+function isHidden(item: ResourceLink) {
+  return isSensitiveResource(item) && !revealed.value[item.id]
+}
+
+function displayValue(item: ResourceLink) {
+  return isHidden(item) ? maskResourceValue(item.url) : item.url
+}
+
+function toggleReveal(item: ResourceLink) {
+  revealed.value = { ...revealed.value, [item.id]: !revealed.value[item.id] }
+}
+
+function fallbackCopy(text: string) {
+  const area = document.createElement('textarea')
+  area.value = text
+  area.setAttribute('readonly', '')
+  area.style.position = 'fixed'
+  area.style.opacity = '0'
+  document.body.appendChild(area)
+  area.select()
+  const ok = document.execCommand('copy')
+  document.body.removeChild(area)
+  if (!ok) throw new Error('copy failed')
+}
+
+async function copyValue(item: ResourceLink) {
+  try {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
+      await navigator.clipboard.writeText(item.url)
+    } catch {
+      fallbackCopy(item.url)
+    }
+    copiedId.value = item.id
+    toastStore.success('已复制资源值')
+    if (copiedTimer) window.clearTimeout(copiedTimer)
+    copiedTimer = window.setTimeout(() => {
+      if (copiedId.value === item.id) copiedId.value = null
+    }, 1800)
+  } catch {
+    toastStore.error('复制失败，请手动选择文本复制')
   }
 }
 
@@ -130,8 +188,10 @@ onMounted(load)
   <div class="h-full overflow-y-auto">
     <div class="page records space-y-5">
       <header>
-        <h1 class="text-2xl font-bold">资源入口</h1>
-        <p class="text-sm text-[var(--text-muted)]">云端仅保存 HTTPS 链接及描述，不同步链接目标内容或本地路径。</p>
+        <h1 class="text-2xl font-bold">资源</h1>
+        <p class="text-sm text-[var(--text-muted)]">
+          云端保存资源内容及描述，不同步外部链接目标内容或本地路径。
+        </p>
       </header>
       <p v-if="error" role="alert" class="text-[var(--danger)]">{{ error }}</p>
       <section ref="editor" class="panel scroll-mt-24">
@@ -147,11 +207,14 @@ onMounted(load)
             />
           </label>
           <label
-            >HTTPS 链接 *
+            >资源值 *
             <input
               v-model="draft.url"
-              placeholder="https://..."
-              aria-label="HTTPS 链接"
+              placeholder="https://... 或令牌、命令、文本等"
+              aria-label="资源值"
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="2048"
               class="rounded border p-2 bg-[var(--bg-surface)]"
             />
           </label>
@@ -208,7 +271,7 @@ onMounted(load)
           >
             取消</button
           ><span v-if="!draft.name.trim() || !draft.url.trim()" class="self-center text-xs text-muted"
-            >请填写名称与 HTTPS 链接</span
+            >请填写名称与资源值</span
           >
         </div>
       </section>
@@ -219,18 +282,57 @@ onMounted(load)
         <EmptyState
           v-else-if="!rows.length"
           title="暂无资源"
-          hint="保存常用文档、控制台和工具链接后，可在这里快速打开。"
+          hint="保存常用链接、令牌、命令或文本后，可在这里查看、复制或打开。"
         />
-        <article v-for="item in rows" :key="item.id" class="panel">
-          <a
-            class="font-semibold text-[var(--accent)]"
-            :href="item.url"
-            target="_blank"
-            rel="noopener noreferrer"
-            >{{ item.name }}</a
-          >
-          <p class="text-sm">{{ item.description }}</p>
-          <p class="text-xs text-[var(--text-muted)]">
+        <article v-for="item in rows" :key="item.id" class="panel space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <a
+              v-if="isLink(item)"
+              class="break-all font-semibold text-[var(--accent)]"
+              :href="linkHref(item)"
+              target="_blank"
+              rel="noopener noreferrer"
+              >{{ item.name }}</a
+            >
+            <span v-else class="break-all font-semibold">{{ item.name }}</span>
+            <span class="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--text-muted)]">
+              {{ isLink(item) ? '链接' : '文本' }}
+            </span>
+          </div>
+          <p v-if="item.description" class="text-sm">{{ item.description }}</p>
+          <div class="flex items-start gap-2 rounded-lg bg-[var(--bg-subtle)] px-3 py-2">
+            <a
+              v-if="isLink(item)"
+              :href="linkHref(item)"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="min-w-0 flex-1 break-all text-xs text-[var(--accent)]"
+              >{{ item.url }}</a
+            >
+            <code
+              v-else
+              class="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-xs text-[var(--text-strong)]"
+              >{{ displayValue(item) }}</code
+            >
+            <button
+              v-if="!isLink(item) && isSensitiveResource(item)"
+              type="button"
+              class="shrink-0 text-xs text-[var(--accent)]"
+              :aria-label="(revealed[item.id] ? '隐藏 ' : '显示 ') + item.name"
+              @click="toggleReveal(item)"
+            >
+              {{ revealed[item.id] ? '隐藏' : '显示' }}
+            </button>
+            <button
+              type="button"
+              class="shrink-0 text-xs text-[var(--accent)]"
+              :aria-label="'复制 ' + item.name"
+              @click="copyValue(item)"
+            >
+              {{ copiedId === item.id ? '已复制' : '复制' }}
+            </button>
+          </div>
+          <p v-if="item.category || item.tags" class="text-xs text-[var(--text-muted)]">
             {{ [item.category, item.tags].filter(Boolean).join(' · ') }}
           </p>
           <div class="mt-2 flex gap-3 text-sm">

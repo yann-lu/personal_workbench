@@ -112,6 +112,12 @@ public class WorkbenchExtensionService {
                 request.acceptance(), request.nextStep(), request.relatedDocs());
         contentService.save(taskId, new Requests.ContentSaveRequest(markdown, 0));
         mapper.insertRequirement(taskId, optional(request.nextStep(), 512, "下一步"), externalUrl, ref, now());
+        if (request.statusOptionId() != null && !request.statusOptionId().isBlank()) {
+            var field = mapper.findStatusFieldId(request.projectId());
+            if (field != null) {
+                taskService.patchField(taskId, field, request.statusOptionId().trim());
+            }
+        }
         return getRequirement(taskId);
     }
 
@@ -269,7 +275,7 @@ public class WorkbenchExtensionService {
     public ResourceLinkResponse createResource(ResourceLinkRequest request) {
         projectExists(request.projectId());
         Long id = mapper.insertResource(request, required(request.name(), 128, "名称"),
-                httpsUrl(required(request.url(), 512, "URL")), optional(request.description(), 512, "描述"),
+                required(request.url(), 2048, "资源值"), optional(request.description(), 512, "描述"),
                 optional(request.category(), 64, "分类"), optional(request.tags(), 256, "标签"), now());
         return getResource(id);
     }
@@ -279,7 +285,7 @@ public class WorkbenchExtensionService {
         getResource(id);
         projectExists(request.projectId());
         mapper.updateResource(id, request, required(request.name(), 128, "名称"),
-                httpsUrl(required(request.url(), 512, "URL")), optional(request.description(), 512, "描述"),
+                required(request.url(), 2048, "资源值"), optional(request.description(), 512, "描述"),
                 optional(request.category(), 64, "分类"), optional(request.tags(), 256, "标签"), now());
         return getResource(id);
     }

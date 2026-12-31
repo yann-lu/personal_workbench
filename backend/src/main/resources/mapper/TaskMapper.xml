@@ -133,4 +133,31 @@
           <!-- 完成态按各项目 status 选项的 role=done 配置判定，SQL 不写死选项 ID，过滤在 TodayService 完成 -->
         ORDER BY fv_due.value_date ASC, t.sort ASC, t.id ASC
     </select>
+
+    <select id="selectCompletedTodayTasks" resultType="com.personalworkbench.mapper.TaskMapper$TodayRow">
+        SELECT t.id                        AS id,
+               t.project_id                AS projectId,
+               t.title                     AS title,
+               p.color                     AS projectColor,
+               f_stat.id                   AS statusFieldId,
+               f_stat.options_json         AS optionsJson,
+               fv_due.value_date           AS valueDate,
+               fv_stat.value_option_ids    AS statusOptionIds
+        FROM `task` t
+        JOIN `project` p
+            ON p.id = t.project_id AND p.deleted = 0
+        JOIN `field` f_stat
+            ON f_stat.project_id = t.project_id AND f_stat.is_builtin = 1 AND f_stat.name = 'status'
+        LEFT JOIN `field` f_due
+            ON f_due.project_id = t.project_id AND f_due.is_builtin = 1 AND f_due.name = 'due_date'
+        LEFT JOIN task_field_value fv_due
+            ON fv_due.task_id = t.id AND fv_due.field_id = f_due.id
+        LEFT JOIN task_field_value fv_stat
+            ON fv_stat.task_id = t.id AND fv_stat.field_id = f_stat.id
+        WHERE t.deleted = 0
+          AND t.done_at IS NOT NULL
+          AND t.done_at &gt;= #{windowStart} AND t.done_at &lt; #{windowEnd}
+          AND fv_due.value_date IS NOT NULL AND fv_due.value_date &lt; #{windowEnd}
+        ORDER BY t.done_at DESC, t.id DESC
+    </select>
 </mapper>

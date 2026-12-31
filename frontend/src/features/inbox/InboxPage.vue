@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { CornerDownRight, Pencil, Trash2 } from 'lucide-vue-next'
+import { CalendarDays, CornerDownRight, Pencil, Trash2 } from 'lucide-vue-next'
 import { useInboxStore } from '@/entities/inbox/store'
 import { useProjectStore } from '@/entities/project/store'
+import { updateStandaloneTask } from '@/entities/today/api'
 import { useToastStore } from '@/shared/ui/toast-store'
 import EmptyState from '@/shared/ui/EmptyState.vue'
 import Input from '@/shared/ui/Input.vue'
@@ -96,6 +97,27 @@ async function onDiscard(item: InboxItem): Promise<void> {
   }
 }
 
+function localDate(date: Date): string {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+async function scheduleToday(item: InboxItem): Promise<void> {
+  try {
+    await updateStandaloneTask(item.id, {
+      title: item.title,
+      scheduledDate: localDate(new Date()),
+      category: null,
+    })
+    await inboxStore.fetch(true)
+    toastStore.success('已安排为今天的独立任务')
+  } catch {
+    toastStore.error('安排失败，记录仍在收件箱中')
+  }
+}
+
 /* ---------- 项目色点：参照 Sidebar 的 projectSwatch（--tag-*-dot） ---------- */
 const projectColors: TagColor[] = ['gray', 'red', 'orange', 'amber', 'green', 'teal', 'blue', 'purple']
 
@@ -156,6 +178,13 @@ onMounted(() => {
             class="flex shrink-0 items-center gap-0.5 pr-1 opacity-80 transition-opacity duration-[var(--dur-micro)] group-hover:opacity-100 group-focus-within:opacity-100"
             :class="convertOpenId === item.id || renameTarget?.id === item.id ? 'opacity-100' : ''"
           >
+            <button
+              class="flex h-7 items-center gap-1 rounded-[8px] px-2 text-[12px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+              @click.stop="scheduleToday(item)"
+            >
+              <CalendarDays :size="13" />
+              安排今天
+            </button>
             <Dropdown
               :open="convertOpenId === item.id"
               placement="bottom-end"

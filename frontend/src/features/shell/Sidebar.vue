@@ -1,415 +1,165 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { Component } from 'vue'
+import { computed, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  Archive,
-  CalendarDays,
-  ChevronDown,
+  BriefcaseBusiness,
+  GraduationCap,
+  House,
+  Library,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
-  House,
-  Inbox,
-  ListChecks,
-  MoreHorizontal,
-  Plus,
   Sun,
-  Moon,
-  Pencil,
-  Trash2,
-  ArchiveRestore,
+  Wrench,
 } from 'lucide-vue-next'
-import { MODULE_DEFS, sortModules, type MenuModuleKey } from '@/shared/lib/menu'
-import { useProjectStore } from '@/entities/project/store'
-import { useInboxStore } from '@/entities/inbox/store'
-import { useTodayStore } from '@/entities/today/store'
 import { useThemeStore } from '@/stores/theme'
 import { useUiStore } from '@/stores/ui'
-import { useToastStore } from '@/shared/ui/toast-store'
-import Dropdown from '@/shared/ui/Dropdown.vue'
-import type { DropdownItem } from '@/shared/ui/Dropdown.vue'
-import Dialog from '@/shared/ui/Dialog.vue'
-import Input from '@/shared/ui/Input.vue'
-import Button from '@/shared/ui/Button.vue'
-import type { Project } from '@/entities/project/types'
-import type { TagColor } from '@/shared/types'
 
 defineEmits<{ toggle: [] }>()
 const props = defineProps<{ collapsed: boolean; mobile: boolean }>()
 
-const projectStore = useProjectStore()
-const inboxStore = useInboxStore()
-const todayStore = useTodayStore()
-const themeStore = useThemeStore()
-const uiStore = useUiStore()
-const toastStore = useToastStore()
 const route = useRoute()
 const router = useRouter()
+const themeStore = useThemeStore()
+const uiStore = useUiStore()
 
-// ── 模块导航：定义与默认序在 shared/lib/menu（Sidebar 与设置页「侧栏菜单」共用单一来源），
-// 支持用户自定义排序与隐藏（stores/ui 持久化 localStorage）；工作台由品牌位承接 ──
-const activeModule = computed<MenuModuleKey | null>(() => {
+interface NavItem {
+  key: 'today' | 'work' | 'knowledge' | 'learning' | 'toolbox'
+  label: string
+  shortLabel: string
+  icon: Component
+  path: string
+  active: boolean
+}
+
+const navItems = computed<NavItem[]>(() => {
   const path = route.path
-  if (path.startsWith('/p/')) return 'tasks'
-  if (path.startsWith('/today')) return 'tasks'
-  if (path.startsWith('/inbox')) return 'tasks'
-  if (path.startsWith('/capabilities')) return 'capabilities'
-  if (path.startsWith('/settings')) return 'settings'
-  for (const key of ['requirements', 'issues', 'resources', 'local-library', 'search'] as const) {
-    if (path.startsWith(`/${key}`)) return key
-  }
-  return null
+  return [
+    {
+      key: 'today',
+      label: '今天',
+      shortLabel: '今天',
+      icon: House,
+      path: '/',
+      active: path === '/' || path === '/today',
+    },
+    {
+      key: 'work',
+      label: '工作',
+      shortLabel: '工作',
+      icon: BriefcaseBusiness,
+      path: '/work',
+      active:
+        path === '/work' ||
+        path.startsWith('/p/') ||
+        path.startsWith('/requirements') ||
+        path.startsWith('/issues') ||
+        path.startsWith('/assistant'),
+    },
+    {
+      key: 'knowledge',
+      label: '知识库',
+      shortLabel: '知识库',
+      icon: Library,
+      path: '/knowledge',
+      active:
+        path.startsWith('/knowledge') ||
+        path.startsWith('/local-library') ||
+        path.startsWith('/search'),
+    },
+    {
+      key: 'learning',
+      label: '学习',
+      shortLabel: '学习',
+      icon: GraduationCap,
+      path: '/learning',
+      active: path.startsWith('/learning'),
+    },
+    {
+      key: 'toolbox',
+      label: 'AI 工具箱',
+      shortLabel: '工具箱',
+      icon: Wrench,
+      path: '/toolbox',
+      active: path.startsWith('/toolbox') || path.startsWith('/capabilities'),
+    },
+  ]
 })
 
-/** 收件箱行高亮：挂在任务子树内，路径以 /inbox 开头即命中 */
-const inboxActive = computed(() => route.path.startsWith('/inbox'))
-
-/** 今日行高亮：精确匹配 /today（无子路由） */
-const todayActive = computed(() => route.path === '/today')
-
-// 侧栏常驻：挂载时拉一次收件箱，徽章计数随 store 增删转实时变化；失败静默（徽章保持空）
-onMounted(() => {
-  inboxStore.fetch().catch(() => {})
-  todayStore.fetch().catch(() => {})
-})
-
-function goInbox(): void {
-  void router.push('/inbox')
-}
-
-function goToday(): void {
-  void router.push('/today')
-}
-
-/** 任务入口目标：最近未归档项目 → 项目列表第一项；无项目时回工作台空态承接创建 */
-const taskTargetId = computed<string | null>(() => {
-  const recentId = uiStore.recent.find((id) => {
-    const project = projectStore.getById(id)
-    return project && !project.archived
-  })
-  return recentId ?? projectStore.active[0]?.id ?? null
-})
-
-function openTasks(): void {
-  if (taskTargetId.value) {
-    uiStore.pushRecent(taskTargetId.value)
-    void router.push(`/p/${taskTargetId.value}`)
-  } else {
-    void router.push('/')
-  }
+function go(item: NavItem): void {
+  if (route.path !== item.path) void router.push(item.path)
 }
 
 function goHome(): void {
-  void router.push('/')
+  if (route.path !== '/') void router.push('/')
 }
-
-// 进入任务模块时自动展开项目子树（手动折叠后切走再回来会重新展开）
-watch(activeModule, (m) => {
-  if (m === 'tasks') uiStore.setProjectsExpanded(true)
-})
-
-interface ModuleNavItem {
-  key: string
-  name: string
-  icon: Component
-  active: boolean
-  action: () => void
-}
-
-/** 全量模块（按用户自定义序）；渲染用 visibleModules */
-const moduleItems = computed<ModuleNavItem[]>(() =>
-  sortModules(
-    MODULE_DEFS.map((def) => ({
-      key: def.key,
-      name: def.name,
-      icon: def.icon,
-      active: activeModule.value === def.key,
-      action:
-        def.key === 'tasks'
-          ? openTasks
-          : () => {
-              void router.push(`/${def.key}`)
-            },
-    })),
-    uiStore.menuOrder,
-  ),
-)
-
-/** 应用隐藏配置后的可见模块；设置兜底不可隐藏（localStorage 被改坏也不消失） */
-function isModuleVisible(key: string): boolean {
-  return key === 'settings' || !uiStore.menuHidden.includes(key)
-}
-
-const visibleModules = computed<ModuleNavItem[]>(() =>
-  moduleItems.value.filter((i) => isModuleVisible(i.key)),
-)
-
-const mobileTabs = computed<ModuleNavItem[]>(() => [
-  {
-    key: 'home',
-    name: '工作台',
-    icon: House,
-    active: route.path === '/',
-    action: goHome,
-  },
-  ...visibleModules.value,
-])
-
-// ── 移动端底栏收纳：底栏固定 工作台/任务/能力库 + 「更多」，设置进弹层 ──
-const MOBILE_DOCK_KEYS = new Set(['home', 'tasks', 'capabilities'])
-
-const mobileDockTabs = computed<ModuleNavItem[]>(() =>
-  mobileTabs.value.filter((i) => MOBILE_DOCK_KEYS.has(i.key)),
-)
-
-const mobileMoreTabs = computed<ModuleNavItem[]>(() =>
-  [
-    ...(isModuleVisible('tasks') ? [
-      { key: 'today', name: '今日', icon: CalendarDays, active: todayActive.value, action: goToday },
-      { key: 'inbox', name: '收件箱', icon: Inbox, active: inboxActive.value, action: goInbox },
-      { key: 'create', name: '新建项目', icon: Plus, active: false, action: () => { createOpen.value = true } },
-    ] : []),
-    ...mobileTabs.value.filter((i) => !MOBILE_DOCK_KEYS.has(i.key)),
-  ],
-)
-
-const moreOpen = ref(false)
-
-function toggleMore(): void {
-  moreOpen.value = !moreOpen.value
-}
-
-/** 弹层行点击：跳转并关闭 */
-function openMoreTab(item: ModuleNavItem): void {
-  moreOpen.value = false
-  item.action()
-}
-
-function onMoreKey(e: KeyboardEvent): void {
-  if (e.key === 'Escape') moreOpen.value = false
-}
-
-// Esc 关闭（与 Dialog 同模式）；路由变化时兜底关闭
-watch(moreOpen, (open) => {
-  if (open) document.addEventListener('keydown', onMoreKey)
-  else document.removeEventListener('keydown', onMoreKey)
-})
-watch(
-  () => route.path,
-  () => {
-    moreOpen.value = false
-  },
-)
-onBeforeUnmount(() => document.removeEventListener('keydown', onMoreKey))
-
-// ── 项目管理：展开子树里的新建 / 重命名 / 归档 / 删除 ─────────
-const showArchived = ref(false)
-const menuOpenId = ref<string | null>(null)
-const createOpen = ref(false)
-const renameTarget = ref<Project | null>(null)
-const deleteTarget = ref<Project | null>(null)
-const newName = ref('')
-const renameValue = ref('')
-
-const menuItems: DropdownItem[] = [
-  { key: 'rename', label: '重命名', icon: Pencil },
-  { key: 'archive', label: '归档', icon: Archive },
-  { key: 'restore', label: '取消归档', icon: ArchiveRestore },
-  { key: 'delete', label: '删除', icon: Trash2, danger: true, divider: true },
-]
-
-function currentProjectId(): string | null {
-  return typeof route.params.projectId === 'string' ? route.params.projectId : null
-}
-
-function openProject(project: Project) {
-  uiStore.pushRecent(project.id)
-  void router.push(`/p/${project.id}`)
-}
-
-async function onMenuSelect(key: string, project: Project) {
-  if (key === 'rename') {
-    renameTarget.value = project
-    renameValue.value = project.name
-  } else if (key === 'archive') {
-    await projectStore.toggleArchived(project.id)
-    toastStore.success('项目已归档')
-  } else if (key === 'restore') {
-    await projectStore.toggleArchived(project.id)
-  } else if (key === 'delete') {
-    deleteTarget.value = project
-  }
-}
-
-async function confirmCreate() {
-  if (!newName.value.trim()) return
-  const project = await projectStore.create({ name: newName.value.trim() })
-  createOpen.value = false
-  newName.value = ''
-  openProject(project)
-}
-
-async function confirmRename() {
-  if (renameTarget.value && renameValue.value.trim()) {
-    await projectStore.update(renameTarget.value.id, { name: renameValue.value.trim() })
-  }
-  renameTarget.value = null
-}
-
-async function confirmDelete() {
-  if (!deleteTarget.value) return
-  const id = deleteTarget.value.id
-  await projectStore.remove(id)
-  if (currentProjectId() === id) void router.push('/')
-  deleteTarget.value = null
-}
-
-function visibleItemsFor(project: Project): DropdownItem[] {
-  return menuItems.filter((i) => (project.archived ? i.key !== 'archive' : i.key !== 'restore'))
-}
-
-const projectColors: TagColor[] = ['gray', 'red', 'orange', 'amber', 'green', 'teal', 'blue', 'purple']
-
-function projectSwatch(project: Project): string {
-  if (project.color) return `var(--tag-${project.color}-dot)`
-  return `var(--tag-${projectColors[Number(project.id) % projectColors.length]}-dot)`
-}
-
-const tasksActive = computed(() => activeModule.value === 'tasks')
-/** 任务模块高亮策略：子树展开时高亮交给具体项目；折叠侧栏或收起子树时高亮模块本身 */
-const tasksRowActive = computed(
-  () => tasksActive.value && (props.collapsed || !uiStore.projectsExpanded || !taskTargetId.value),
-)
 </script>
 
 <template>
   <aside
     v-if="!mobile"
-    class="rail relative z-20 flex shrink-0 flex-col transition-[width] duration-[var(--dur-view)] ease-[var(--ease-view)]"
-    :style="{ width: collapsed ? '68px' : `${uiStore.sidebarWidth}px`, background: 'var(--bg-sidebar)' }"
+    class="v2-rail flex shrink-0 flex-col border-r border-[var(--border)]"
+    :style="{ width: collapsed ? '68px' : '228px' }"
   >
-    <!-- 品牌位：点击回工作台 -->
-    <div class="flex h-[76px] shrink-0 items-center px-4" :class="collapsed ? 'justify-center px-0' : ''">
+    <button
+      class="v2-brand"
+      :class="collapsed ? 'justify-center px-0' : ''"
+      title="个人工作台"
+      aria-label="返回今天"
+      @click="goHome"
+    >
+      <span class="v2-brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path d="M8 22.5c3.2-6.4 7.8-10.4 15.4-12.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          <path d="M9.2 24c1.8-4.4 4.8-7.5 9.6-9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".62" />
+          <path d="M20.6 8.2v6.8M17.2 11.6h6.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+      </span>
+      <span v-if="!collapsed" class="v2-brand-copy">
+        <span class="v2-brand-name">个人工作台</span>
+        <span class="v2-brand-latin">PERSONAL WORKBENCH</span>
+      </span>
+    </button>
+
+    <div v-if="!collapsed" class="v2-nav-label">导航</div>
+    <nav class="v2-nav" aria-label="主导航">
       <button
-        class="group flex items-center gap-2.5 rounded-[8px] py-1 text-left"
-        :class="collapsed ? 'px-0' : 'pr-2 pl-1'"
-        title="工作台"
-        @click="goHome"
+        v-for="item in navItems"
+        :key="item.key"
+        class="v2-nav-item"
+        :class="{ active: item.active, compact: collapsed }"
+        :title="item.label"
+        :aria-current="item.active ? 'page' : undefined"
+        @click="go(item)"
       >
-        <img src="/favicon.svg" alt="" width="33" height="33" />
-        <span v-if="!collapsed" class="text-[18px] font-extrabold tracking-tight text-white">Workbench</span>
+        <component :is="item.icon" :size="18" :stroke-width="1.7" />
+        <span v-if="!collapsed">{{ item.label }}</span>
       </button>
-    </div>
+    </nav>
 
-    <div class="rail-nav flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 pb-3">
-      <button class="rail-link" title="工作台" :aria-current="route.path === '/' ? 'page' : undefined" @click="goHome">
-        <House :size="18" /><span v-if="!collapsed">工作台</span>
-      </button>
-      <template v-if="isModuleVisible('tasks')">
-        <button class="rail-link" title="今日" :aria-current="todayActive ? 'page' : undefined" @click="goToday">
-          <CalendarDays :size="18"/><span v-if="!collapsed">今日</span>
-          <small v-if="!collapsed && todayStore.count">{{ todayStore.count }}</small>
-        </button>
-        <button class="rail-link" title="收件箱" :aria-current="inboxActive ? 'page' : undefined" @click="goInbox">
-          <Inbox :size="18"/><span v-if="!collapsed">收件箱</span>
-          <small v-if="!collapsed && inboxStore.count">{{ inboxStore.count }}</small>
-        </button>
-      </template>
-      <div class="rail-divider"><span v-if="!collapsed">工作空间</span></div>
-      <button v-for="item in visibleModules" :key="item.key" class="rail-link"
-        :title="item.name" :aria-current="item.active && !todayActive && !inboxActive && (item.key !== 'tasks' || tasksRowActive) ? 'page' : undefined"
-        @click="item.action()">
-        <component :is="item.icon" :size="18" />
-        <span v-if="!collapsed">{{ item.name }}</span>
-      </button>
-      <div v-if="!collapsed && isModuleVisible('tasks')">
-        <div class="rail-divider flex items-center justify-between">
-          <button class="flex items-center gap-2" :aria-expanded="uiStore.projectsExpanded"
-            :aria-label="uiStore.projectsExpanded ? '收起项目' : '展开项目'"
-            @click="uiStore.setProjectsExpanded(!uiStore.projectsExpanded)">
-            项目 <ChevronDown :size="14" :class="{ '-rotate-90': !uiStore.projectsExpanded }" />
-          </button>
-          <button class="rounded p-1 hover:bg-hover hover:text-white" aria-label="新建项目" @click="createOpen = true"><Plus :size="16" /></button>
-        </div>
-        <div v-if="uiStore.projectsExpanded">
-          <div v-if="projectStore.active.length === 0" class="flex h-8 items-center pl-4 text-[12.5px] text-[var(--text-faint)]">
-            暂无项目
-          </div>
+    <div class="flex-1" />
 
-          <div v-for="project in projectStore.active" :key="project.id" class="group relative my-px flex items-center">
-            <button
-              class="flex h-9 min-w-0 flex-1 items-center gap-3 rounded-[8px] pl-4 pr-8 text-[13px] transition-all duration-[var(--dur-micro)]"
-              :class="
-                currentProjectId() === project.id
-                  ? 'bg-[var(--bg-selected)] font-semibold text-[var(--text-strong)]'
-                  : 'text-[var(--text)] hover:bg-[var(--bg-hover)]'
-              "
-              @click="openProject(project)"
-            >
-              <span
-                class="h-[7px] w-[7px] shrink-0 rounded-full transition-transform duration-[var(--dur-micro)] ease-[var(--ease-spring)]"
-                :class="currentProjectId() === project.id ? 'scale-125' : ''"
-                :style="{ background: projectSwatch(project) }"
-              />
-              <span class="truncate flex-1 text-left">{{ project.name }}</span>
-            </button>
-            <Dropdown
-              :open="menuOpenId === project.id"
-              placement="right-start"
-              :items="visibleItemsFor(project)"
-              @close="menuOpenId = null"
-              @select="(key: string) => onMenuSelect(key, project)"
-            >
-              <template #trigger>
-                <button
-                  class="absolute right-1 top-1/2 -translate-y-1/2 rounded-[6px] p-1 text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-subtle)] hover:text-[var(--text)] group-hover:opacity-100 focus-visible:opacity-100"
-                  aria-label="项目操作"
-                  @click.stop="menuOpenId = project.id"
-                >
-                  <MoreHorizontal :size="13" />
-                </button>
-              </template>
-            </Dropdown>
-          </div>
-
-          <button
-            v-if="projectStore.archived.length > 0"
-            class="mt-0.5 flex h-8 items-center gap-1.5 rounded-[8px] pl-4 pr-2 text-[12.5px] text-[var(--text-faint)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-muted)]"
-            @click="showArchived = !showArchived"
-          >
-            <Archive :size="12" />
-            归档（{{ projectStore.archived.length }}）
-          </button>
-          <div v-if="showArchived && projectStore.archived.length > 0">
-            <button
-              v-for="project in projectStore.archived"
-              :key="project.id"
-              class="flex h-8 w-full items-center gap-2 rounded-[8px] pl-4 pr-2 text-[13px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)]"
-              @click="openProject(project)"
-            >
-              <span class="h-[7px] w-[7px] shrink-0 rounded-full opacity-60" :style="{ background: projectSwatch(project) }" />
-              <span class="truncate flex-1 text-left">{{ project.name }}</span>
-            </button>
-          </div>
-        </div>
+    <div v-if="!collapsed" class="v2-rail-note">
+      <span class="v2-rail-dot" />
+      <div>
+        <strong>本地优先</strong>
+        <span>本地笔记仅在授权目录读取</span>
       </div>
-
     </div>
-
-    <div class="border-t border-[var(--border)] p-2.5" :class="collapsed ? 'flex flex-col items-center gap-1' : 'flex items-center justify-between'">
+    <div class="v2-rail-foot" :class="collapsed ? 'flex-col items-center' : 'items-center justify-between'">
       <button
-        class="rounded-[8px] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)] transition-colors"
+        class="v2-icon-button"
         :title="themeStore.mode === 'light' ? '切换深色' : '切换浅色'"
+        :aria-label="themeStore.mode === 'light' ? '切换深色' : '切换浅色'"
         @click="themeStore.toggle()"
       >
-        <Transition name="crossfade" mode="out-in">
-          <Moon v-if="themeStore.mode === 'light'" key="moon" :size="16" />
-          <Sun v-else key="sun" :size="16" />
-        </Transition>
+        <Moon v-if="themeStore.mode === 'light'" :size="16" />
+        <Sun v-else :size="16" />
       </button>
       <button
-        class="rounded-[8px] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)] transition-colors"
+        class="v2-icon-button"
         :title="collapsed ? '展开侧栏' : '收起侧栏'"
+        :aria-label="collapsed ? '展开侧栏' : '收起侧栏'"
         @click="$emit('toggle')"
       >
         <PanelLeftClose v-if="!collapsed" :size="16" />
@@ -418,133 +168,202 @@ const tasksRowActive = computed(
     </div>
   </aside>
 
-  <!-- mobile bottom tab bar：工作台 / 任务 / 能力库 + 更多（设置收进「更多」弹层；主题切换保留在头像菜单） -->
-  <template v-else>
-    <nav
-      class="fixed inset-x-0 bottom-0 z-30 flex h-[calc(58px+env(safe-area-inset-bottom))] items-center justify-around border-t border-[var(--border)] bg-[var(--bg-surface)]/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg"
+  <nav v-else class="v2-mobile-nav" aria-label="主导航">
+    <button
+      v-for="item in navItems"
+      :key="item.key"
+      class="v2-mobile-item"
+      :class="{ active: item.active }"
+      :aria-current="item.active ? 'page' : undefined"
+      @click="go(item)"
     >
-      <button
-        v-for="item in mobileDockTabs"
-        :key="item.key"
-        class="flex flex-col items-center gap-0.5 rounded-full px-3.5 py-1.5 text-[11px] transition-colors duration-[var(--dur-micro)]"
-        :class="item.active ? 'bg-[var(--bg-selected)] font-semibold text-[var(--accent)]' : 'text-[var(--text-muted)]'"
-        @click="item.action()"
-      >
-        <span class="relative">
-          <component :is="item.icon" :size="19" />
-        </span>
-        {{ item.name }}
-      </button>
-      <button
-        class="flex flex-col items-center gap-0.5 rounded-full px-3.5 py-1.5 text-[11px] transition-colors duration-[var(--dur-micro)]"
-        :class="moreOpen ? 'bg-[var(--bg-selected)] font-semibold text-[var(--accent)]' : 'text-[var(--text-muted)]'"
-        @click="toggleMore"
-      >
-        <MoreHorizontal :size="19" />
-        更多
-      </button>
-    </nav>
-
-    <!-- 「更多」弹层：fixed 底部面板，入场复用全局 fade-up keyframes（anim-view） -->
-    <Transition name="more-sheet">
-      <div v-if="moreOpen" class="fixed inset-0 z-40">
-        <div class="absolute inset-0 bg-black/30" @click="moreOpen = false" />
-        <div
-          class="anim-view absolute inset-x-0 max-h-[75dvh] overflow-y-auto bottom-[calc(58px+env(safe-area-inset-bottom))] rounded-t-[16px] border-t border-[var(--border)] bg-[var(--bg-surface)] p-2 shadow-[var(--shadow-pop)]"
-        >
-          <button
-            v-for="item in mobileMoreTabs"
-            :key="item.key"
-            class="flex h-11 w-full items-center gap-3 rounded-[8px] px-4 text-left text-[13.5px] transition-colors duration-[var(--dur-micro)]"
-            :class="item.active ? 'font-semibold text-[var(--accent)]' : 'text-[var(--text)] hover:bg-[var(--bg-hover)]'"
-            @click="openMoreTab(item)"
-          >
-            <component :is="item.icon" :size="17" :class="item.active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'" />
-            {{ item.name }}
-          </button>
-        </div>
-      </div>
-    </Transition>
-  </template>
-
-  <Dialog :open="createOpen" title="新建项目" @close="createOpen = false">
-    <Input v-model="newName" placeholder="项目名称，如 2026 Q4" @keydown.enter="confirmCreate" />
-    <template #footer>
-      <Button @click="createOpen = false">取消</Button>
-      <Button variant="primary" :disabled="!newName.trim()" @click="confirmCreate">创建</Button>
-    </template>
-  </Dialog>
-
-  <Dialog :open="renameTarget !== null" title="重命名项目" @close="renameTarget = null">
-    <Input v-model="renameValue" @keydown.enter="confirmRename" />
-    <template #footer>
-      <Button @click="renameTarget = null">取消</Button>
-      <Button variant="primary" :disabled="!renameValue.trim()" @click="confirmRename">保存</Button>
-    </template>
-  </Dialog>
-
-  <Dialog :open="deleteTarget !== null" title="删除项目" @close="deleteTarget = null">
-    <p class="text-[13px] text-[var(--text-muted)]">
-      确定删除「{{ deleteTarget?.name }}」？其中的任务与记录都会被删除，此操作不可撤销。
-    </p>
-    <template #footer>
-      <Button @click="deleteTarget = null">取消</Button>
-      <Button variant="danger" @click="confirmDelete">删除</Button>
-    </template>
-  </Dialog>
+      <component :is="item.icon" :size="18" :stroke-width="1.7" />
+      <span>{{ item.shortLabel }}</span>
+    </button>
+  </nav>
 </template>
 
 <style scoped>
-.rail {
-  --text: #d2dfe5;
-  --text-strong: #fff;
-  --text-muted: #b6c9d1;
-  --text-faint: #9bb4bf;
-  --bg-hover: #ffffff10;
-  --bg-subtle: #345260;
-  --bg-selected: #ffffff1c;
-  --border: #ffffff1a;
-  color: var(--text);
-  max-width: 24vw;
+.v2-rail {
+  background: var(--bg-sidebar);
+  min-height: 0;
+  transition: width 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.rail-link {
+.v2-brand {
   display: flex;
-  flex: none;
+  align-items: center;
+  gap: 11px;
+  min-height: 66px;
+  padding: 18px 16px 12px;
+  text-align: left;
+  border-radius: 10px;
+}
+.v2-brand:hover .v2-brand-name {
+  color: var(--accent);
+}
+.v2-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.v2-brand-mark svg {
+  width: 27px;
+  height: 27px;
+}
+.v2-brand-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+.v2-brand-name {
+  color: var(--text-strong);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  transition: color 140ms ease;
+}
+.v2-brand-latin {
+  color: var(--text-faint);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+.v2-nav-label {
+  padding: 8px 26px 8px;
+  color: var(--text-faint);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+.v2-nav {
+  display: grid;
+  gap: 3px;
+  padding: 0 12px;
+}
+.v2-nav-item {
+  position: relative;
+  display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 13px;
-  height: 39px;
+  height: 42px;
+  width: 100%;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--text);
   font-size: 14px;
-  border-radius: 8px;
-  transition: background var(--dur-micro);
+  text-align: left;
+  transition: background-color 140ms ease, color 140ms ease;
 }
-.rail-link:hover { background: var(--bg-hover); color: white; }
-.rail-link svg { color: var(--text-muted); }
-.rail-link[aria-current] {
-  background: color-mix(in srgb, var(--accent) 27%, #294653);
-  color: white;
-  font-weight: 600;
+.v2-nav-item.compact {
+  justify-content: center;
+  padding: 0;
 }
-.rail-link[aria-current] svg { color: white; }
-.rail-link small { margin-left: auto; padding: 0 6px; border-radius: 5px; background: var(--bg-selected); }
-.rail-divider { margin: 14px 8px 5px 12px; font-size: 12px; color: var(--text-faint); }
-.rail-divider:empty { height: 1px; background: var(--border); }
-@media (max-width: 1199px) { .rail { max-width: max(192px, 19vw); } }
-
-.crossfade-enter-active,
-.crossfade-leave-active {
-  transition: opacity 160ms ease;
+.v2-nav-item:hover {
+  background: var(--bg-hover);
+  color: var(--text-strong);
 }
-.crossfade-enter-from,
-.crossfade-leave-to {
-  opacity: 0;
+.v2-nav-item.active {
+  background: var(--bg-selected);
+  color: var(--accent);
+  font-weight: 650;
 }
-
-/* 「更多」弹层离场整体淡出；入场由面板上的 anim-view（fade-up）承担 */
-.more-sheet-leave-active {
-  transition: opacity 140ms ease;
+.v2-nav-item.active::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 12px;
+  width: 3px;
+  height: 18px;
+  border-radius: 3px;
+  background: var(--accent);
 }
-.more-sheet-leave-to {
-  opacity: 0;
+.v2-nav-item svg {
+  flex: none;
+  opacity: 0.86;
+}
+.v2-nav-item.active svg {
+  opacity: 1;
+}
+.v2-rail-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 20px 12px;
+  padding: 13px 0;
+  border-top: 1px solid var(--border);
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.v2-rail-note strong {
+  display: block;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+.v2-rail-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.v2-rail-foot {
+  display: flex;
+  gap: 4px;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--border);
+}
+.v2-icon-button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  color: var(--text-muted);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.v2-icon-button:hover {
+  background: var(--bg-hover);
+  color: var(--text-strong);
+}
+.v2-mobile-nav {
+  position: fixed;
+  z-index: 40;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-surface) 96%, transparent);
+}
+.v2-mobile-item {
+  display: flex;
+  min-width: 0;
+  height: 50px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 9px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.v2-mobile-item.active {
+  background: var(--bg-selected);
+  color: var(--accent);
+  font-weight: 650;
 }
 </style>

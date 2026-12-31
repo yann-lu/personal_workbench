@@ -18,5 +18,12 @@ public record RequirementRequest(@NotNull Long projectId,
                                  @Size(max = 512) String nextStep,
                                  String relatedDocs,
                                  String externalUrl,
-                                 String localRef) {
+                                 String localRef,
+                                 @Size(max = 64) String statusOptionId) {
+
+    public RequirementRequest(Long projectId, String title, String background, String goal,
+                              String acceptance, String nextStep, String relatedDocs,
+                              String externalUrl, String localRef) {
+        this(projectId, title, background, goal, acceptance, nextStep, relatedDocs, externalUrl, localRef, null);
+    }
 }

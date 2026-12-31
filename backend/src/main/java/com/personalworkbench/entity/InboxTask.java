@@ -31,6 +31,15 @@ public class InboxTask {
     /** 转换生成的任务 ID，未转换为 null */
     private Long convertedTaskId;
 
+    /** 安排日期 yyyy-MM-dd；NULL=未定日期的收件箱捕获物 */
+    private String scheduledDate;
+
+    /** 可选的轻量分类：temp=临时、test=测试、followup=跟进 */
+    private String category;
+
+    /** 独立任务完成时间；NULL=未完成 */
+    private LocalDateTime completedAt;
+
     /** 创建时间 */
     private LocalDateTime createdAt;
 

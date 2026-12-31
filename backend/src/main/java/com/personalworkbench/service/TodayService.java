@@ -35,6 +35,7 @@ public class TodayService {
 
     private final TaskMapper taskMapper;
     private final StatusFieldSupport statusFieldSupport;
+    private final StandaloneTaskService standaloneTaskService;
 
     /**
      * 今日视图聚合结果。
@@ -46,27 +47,37 @@ public class TodayService {
         LocalDate today = LocalDate.now(FieldValueCodec.ZONE);
         LocalDateTime todayStart = today.atStartOfDay();
         LocalDateTime tomorrowStart = today.plusDays(1).atStartOfDay();
-        String windowStart = todayStart.format(STORE_FORMAT);
-        String windowEnd = tomorrowStart.format(STORE_FORMAT);
-
-        List<Responses.TodayTaskVO> overdue = toVOs(taskMapper.selectTodayTasks(EPOCH_START, windowStart));
-        List<Responses.TodayTaskVO> todayList = toVOs(taskMapper.selectTodayTasks(windowStart, windowEnd));
-        return new Responses.TodayVO(overdue, todayList);
+        String storeStart = todayStart.format(STORE_FORMAT);
+        String storeEnd = tomorrowStart.format(STORE_FORMAT);
+        List<Responses.TodayTaskVO> overdue = toVOs(taskMapper.selectTodayTasks(EPOCH_START, storeStart), true);
+        List<Responses.TodayTaskVO> todayList = toVOs(taskMapper.selectTodayTasks(storeStart, storeEnd), true);
+        List<Responses.TodayTaskVO> completedProject = toVOs(
+                taskMapper.selectCompletedTodayTasks(storeStart, storeEnd), false);
+        StandaloneTaskService.TodayBuckets standalone = standaloneTaskService.todayBuckets(today);
+        return new Responses.TodayVO(overdue, todayList, standalone.overdue(), standalone.today(),
+                standalone.upcoming(), standalone.completed(), completedProject);
     }
 
     /** 查询行 → VO：剔除处于项目完成选项（role=done）的任务；id/projectId 保持 Long，与现有 VO 约定一致 */
-    private List<Responses.TodayTaskVO> toVOs(List<TodayRow> rows) {
+    private List<Responses.TodayTaskVO> toVOs(List<TodayRow> rows, boolean filterDone) {
         return rows.stream()
-                .filter(row -> {
+                .filter(row -> !filterDone || isNotDone(row))
+                .map(row -> {
                     String doneOptionId = statusFieldSupport.optionIdByRole(
                             row.getOptionsJson(), StatusFieldSupport.ROLE_DONE);
-                    return doneOptionId == null || !doneOptionId.equals(row.getStatusOptionIds());
+                    String todoOptionId = statusFieldSupport.optionIdByRole(
+                            row.getOptionsJson(), StatusFieldSupport.ROLE_TODO);
+                    return new Responses.TodayTaskVO(row.getId(), row.getProjectId(), row.getProjectColor(),
+                            row.getTitle(), row.getStatusFieldId(), doneOptionId, todoOptionId,
+                            formatDueDate(row.getValueDate()));
                 })
-                .map(row -> new Responses.TodayTaskVO(row.getId(), row.getProjectId(), row.getProjectColor(),
-                        row.getTitle(), row.getStatusFieldId(),
-                        statusFieldSupport.optionIdByRole(row.getOptionsJson(), StatusFieldSupport.ROLE_DONE),
-                        formatDueDate(row.getValueDate())))
                 .toList();
+    }
+
+    private boolean isNotDone(TodayRow row) {
+        String doneOptionId = statusFieldSupport.optionIdByRole(
+                row.getOptionsJson(), StatusFieldSupport.ROLE_DONE);
+        return doneOptionId == null || !doneOptionId.equals(row.getStatusOptionIds());
     }
 
     /**

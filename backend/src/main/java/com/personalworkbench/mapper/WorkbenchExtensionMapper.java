@@ -284,10 +284,20 @@ public class WorkbenchExtensionMapper {
                                 rs.getLong("project_id")), pattern, SEARCH_LIMIT));
         hits.addAll(jdbc.query("SELECT id, title, system_name, symptom, updated_at FROM issue_record"
                         + " WHERE deleted = 0 AND (LOWER(title) LIKE ? ESCAPE '!'"
-                        + " OR LOWER(system_name) LIKE ? ESCAPE '!' OR LOWER(symptom) LIKE ? ESCAPE '!') LIMIT ?",
+                        + " OR LOWER(system_name) LIKE ? ESCAPE '!' OR LOWER(symptom) LIKE ? ESCAPE '!'"
+                        + " OR LOWER(root_cause) LIKE ? ESCAPE '!' OR LOWER(review_action) LIKE ? ESCAPE '!') LIMIT ?",
                 (rs, rowNum) -> new SearchHitResponse("issue", rs.getLong("id"), rs.getString("title"),
                         rs.getString("system_name"), excerpt(rs.getString("symptom")),
-                        date(rs.getString("updated_at")), null), pattern, pattern, pattern, SEARCH_LIMIT));
+                        date(rs.getString("updated_at")), null), pattern, pattern, pattern, pattern, pattern,
+                SEARCH_LIMIT));
+        hits.addAll(jdbc.query("SELECT r.task_id, r.next_step, t.title, t.project_id, p.name AS project_name,"
+                        + " r.updated_at FROM requirement r JOIN task t ON t.id = r.task_id AND t.deleted = 0"
+                        + " JOIN project p ON p.id = t.project_id AND p.deleted = 0"
+                        + " WHERE LOWER(t.title) LIKE ? ESCAPE '!' OR LOWER(r.next_step) LIKE ? ESCAPE '!' LIMIT ?",
+                (rs, rowNum) -> new SearchHitResponse("requirement", rs.getLong("task_id"),
+                        rs.getString("title"), rs.getString("project_name"),
+                        excerpt(rs.getString("next_step")), date(rs.getString("updated_at")),
+                        rs.getLong("project_id")), pattern, pattern, SEARCH_LIMIT));
         hits.addAll(jdbc.query("SELECT id, name, category, description, updated_at FROM resource_link"
                         + " WHERE deleted = 0 AND (LOWER(name) LIKE ? ESCAPE '!'"
                         + " OR LOWER(description) LIKE ? ESCAPE '!' OR LOWER(tags) LIKE ? ESCAPE '!') LIMIT ?",

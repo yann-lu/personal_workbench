@@ -176,3 +176,209 @@ PY
   fi
   die "需要 node 或 python3 写入 ${file}"
 }
+
+# ---------- 本机入口守护（SSH 隧道 / Caddy / LaunchAgent） ----------
+
+watchdog_pid_file() { echo "$PKG_ROOT/run/watchdog.pid"; }
+LAUNCH_AGENT_LABEL="com.luyan.personal-workbench.entry"
+launch_agent_plist() { echo "$HOME/Library/LaunchAgents/${LAUNCH_AGENT_LABEL}.plist"; }
+
+log_ts() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
+
+tunnel_api_ok() {
+  curl -sf -m 5 "http://127.0.0.1:${WORKBENCH_LOCAL_PORT}/api/auth/login" \
+    -H 'Content-Type: application/json' \
+    -d '{"username":"admin","password":"admin123"}' >/dev/null 2>&1
+}
+
+https_reachable() {
+  local code
+  code="$(curl -sk -m 5 -o /dev/null -w '%{http_code}' "https://127.0.0.1:${WORKBENCH_HTTPS_PORT}/" 2>/dev/null || true)"
+  [[ -n "$code" && "$code" != "000" ]]
+}
+
+# 杀掉监听端口的进程；仅当命令包含指定关键字时执行，避免误杀
+kill_port_owner() {
+  local port="$1" pattern="$2" owner cmd
+  owner="$(pid_on_port "$port")"
+  [[ -n "$owner" ]] || return 0
+  cmd="$(ps -p "$owner" -o command= 2>/dev/null || true)"
+  if [[ -z "$pattern" || "$cmd" == *"$pattern"* ]]; then
+    kill "$owner" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6; do
+      kill -0 "$owner" 2>/dev/null || break
+      sleep 0.2
+    done
+    kill -9 "$owner" 2>/dev/null || true
+  fi
+}
+
+stop_tunnel() {
+  local f pid
+  f="$(tunnel_pid_file)"
+  if [[ -f "$f" ]]; then
+    pid="$(cat "$f" 2>/dev/null || true)"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+    fi
+    rm -f "$f"
+  fi
+  kill_port_owner "$WORKBENCH_LOCAL_PORT" "ssh"
+}
+
+# 启动一条带保活的 SSH 隧道；仅负责拉起，不做云端同步
+start_tunnel_process() {
+  local f pid
+  f="$(tunnel_pid_file)"
+  mkdir -p "$PKG_ROOT/run" "$PKG_ROOT/logs"
+  log_ts ">> 启动 SSH 隧道 127.0.0.1:${WORKBENCH_LOCAL_PORT} -> ${WORKBENCH_SSH_HOST}:${WORKBENCH_REMOTE_SIDECAR_PORT}" >>"$PKG_ROOT/logs/ssh-tunnel.log"
+  nohup ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes \
+    -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+    -o TCPKeepAlive=yes -o ConnectTimeout=10 \
+    -L "127.0.0.1:${WORKBENCH_LOCAL_PORT}:127.0.0.1:${WORKBENCH_REMOTE_SIDECAR_PORT}" \
+    "$WORKBENCH_SSH_HOST" >>"$PKG_ROOT/logs/ssh-tunnel.log" 2>&1 </dev/null &
+  pid=$!
+  echo "$pid" >"$f"
+  disown 2>/dev/null || true
+  wait_port "$WORKBENCH_LOCAL_PORT" 40
+}
+
+stop_caddy() {
+  local f pid
+  f="$(caddy_pid_file)"
+  if [[ -f "$f" ]]; then
+    pid="$(cat "$f" 2>/dev/null || true)"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+    fi
+    rm -f "$f"
+  fi
+  kill_port_owner "$WORKBENCH_HTTPS_PORT" "caddy"
+}
+
+# 确保 Caddy 存活；只检查进程/监听，不要求上游 200（上游由隧道守护负责）
+ensure_caddy_running() {
+  local cf cpidf pid existing
+  cf="$PKG_ROOT/config/desktop-https/Caddyfile"
+  cpidf="$(caddy_pid_file)"
+  if port_listening "$WORKBENCH_HTTPS_PORT" && https_reachable; then
+    existing="$(pid_on_port "$WORKBENCH_HTTPS_PORT")"
+    [[ -n "$existing" ]] && echo "$existing" >"$cpidf"
+    return 0
+  fi
+  if [[ -f "$cpidf" ]]; then
+    pid="$(cat "$cpidf" 2>/dev/null || true)"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+    fi
+    rm -f "$cpidf"
+  fi
+  kill_port_owner "$WORKBENCH_HTTPS_PORT" "caddy"
+  [[ -f "$cf" ]] || die "缺少 ${cf}：请先运行 bin/setup-desktop-https.sh"
+  local caddy
+  caddy="$(resolve_caddy)"
+  log_ts ">> 启动 Caddy：${WORKBENCH_HTTPS_ORIGIN} -> 127.0.0.1:${WORKBENCH_LOCAL_PORT}" >>"$PKG_ROOT/logs/caddy-desktop.log"
+  (
+    cd "$PKG_ROOT/config/desktop-https"
+    nohup "$caddy" run --config "$cf" >>"$PKG_ROOT/logs/caddy-desktop.log" 2>&1 </dev/null &
+    echo $! >"$cpidf"
+  )
+  disown 2>/dev/null || true
+  wait_port "$WORKBENCH_HTTPS_PORT" 40 || die "Caddy 未监听 ${WORKBENCH_HTTPS_PORT}。查看 $PKG_ROOT/logs/caddy-desktop.log"
+}
+
+# 通过已有 SSH 连接尝试拉起云端 sidecar（不备份、不上传）
+ensure_remote_sidecar_running() {
+  ssh -o BatchMode=yes -o ConnectTimeout=8 "$WORKBENCH_SSH_HOST" \
+    "sudo -u workbench env WORKBENCH_REMOTE_ROOT='${WORKBENCH_REMOTE_ROOT}' WORKBENCH_REMOTE_SIDECAR_DIR='${WORKBENCH_REMOTE_SIDECAR_DIR}' WORKBENCH_REMOTE_SIDECAR_PORT='${WORKBENCH_REMOTE_SIDECAR_PORT}' bash '${WORKBENCH_REMOTE_SIDECAR_DIR}/sidecar-ctl.sh' start" \
+    >>"$PKG_ROOT/logs/watchdog.log" 2>&1
+}
+
+write_launchagent_plist() {
+  local plist tmp
+  plist="$(launch_agent_plist)"
+  mkdir -p "$(dirname "$plist")" "$PKG_ROOT/logs"
+  tmp="$(mktemp "${TMPDIR:-/tmp}/wb-plist.XXXXXX")"
+  cat >"$tmp" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>${LAUNCH_AGENT_LABEL}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>${PKG_ROOT}/bin/watchdog.sh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>${PKG_ROOT}</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>${PKG_ROOT}/logs/watchdog.log</string>
+  <key>StandardErrorPath</key>
+  <string>${PKG_ROOT}/logs/watchdog.log</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin</string>
+    <key>HOME</key>
+    <string>${HOME}</string>
+  </dict>
+</dict>
+</plist>
+PLIST
+  if [[ -f "$plist" ]] && cmp -s "$tmp" "$plist"; then
+    rm -f "$tmp"
+  else
+    mv "$tmp" "$plist"
+  fi
+}
+
+ensure_watchdog_running() {
+  local plist uid
+  plist="$(launch_agent_plist)"
+  uid="$(id -u)"
+  write_launchagent_plist
+  if launchctl print "gui/${uid}/${LAUNCH_AGENT_LABEL}" >/dev/null 2>&1; then
+    return 0
+  fi
+  if launchctl bootstrap "gui/${uid}" "$plist" >/dev/null 2>&1 \
+    || launchctl load -w "$plist" >/dev/null 2>&1; then
+    log_ts ">> LaunchAgent 守护已启动 (${LAUNCH_AGENT_LABEL})"
+    return 0
+  fi
+  # launchctl 不可用时退回 nohup 守护
+  local wf wpid
+  wf="$(watchdog_pid_file)"
+  if [[ -f "$wf" ]] && kill -0 "$(cat "$wf" 2>/dev/null || true)" 2>/dev/null; then
+    return 0
+  fi
+  nohup /bin/bash "$PKG_ROOT/bin/watchdog.sh" >>"$PKG_ROOT/logs/watchdog.log" 2>&1 </dev/null &
+  wpid=$!
+  echo "$wpid" >"$wf"
+  disown 2>/dev/null || true
+  log_ts ">> 守护进程已启动 (nohup pid=${wpid})"
+}
+
+stop_watchdog() {
+  local plist uid wf pid
+  plist="$(launch_agent_plist)"
+  uid="$(id -u)"
+  launchctl bootout "gui/${uid}/${LAUNCH_AGENT_LABEL}" >/dev/null 2>&1 || true
+  launchctl bootout "gui/${uid}" "$plist" >/dev/null 2>&1 || true
+  rm -f "$plist"
+  wf="$(watchdog_pid_file)"
+  if [[ -f "$wf" ]]; then
+    pid="$(cat "$wf" 2>/dev/null || true)"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+    fi
+    rm -f "$wf"
+  fi
+}

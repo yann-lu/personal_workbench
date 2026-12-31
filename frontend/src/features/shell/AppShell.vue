@@ -1,20 +1,35 @@
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, watch } from 'vue'
 import TopBar from './TopBar.vue'
 import Sidebar from './Sidebar.vue'
+import WorkSubnav from './WorkSubnav.vue'
+import StewardDrawer from '@/features/steward/StewardDrawer.vue'
 import { useProjectStore } from '@/entities/project/store'
 import { useSessionStore } from '@/stores/session'
+import { useStewardStore } from '@/stores/steward'
 import { useMediaQuery } from '@vueuse/core'
 import { useUiStore } from '@/stores/ui'
+import { useRoute } from 'vue-router'
 
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
+const stewardStore = useStewardStore()
 const uiStore = useUiStore()
+const route = useRoute()
 
 const isTablet = useMediaQuery('(min-width: 768px)')
 const compact = useMediaQuery('(max-width: 1023px)')
 const collapsed = computed(() => compact.value ? compactCollapsed.value : uiStore.sidebarCollapsed)
 const compactCollapsed = ref(true)
+const isWorkSection = computed(() => {
+  const path = route.path
+  return path === '/work'
+    || path.startsWith('/p/')
+    || path.startsWith('/requirements')
+    || path.startsWith('/issues')
+    || path.startsWith('/assistant')
+    || path === '/today'
+})
 
 function toggleSidebar() {
   if (compact.value) compactCollapsed.value = !compactCollapsed.value
@@ -28,7 +43,15 @@ onMounted(async () => {
   } catch {
     // interceptor handles
   }
+  await stewardStore.syncRoute(route)
 })
+
+watch(
+  () => route.fullPath,
+  () => {
+    void stewardStore.syncRoute(route)
+  },
+)
 </script>
 
 <template>
@@ -36,36 +59,15 @@ onMounted(async () => {
     <Sidebar :collapsed="collapsed" :mobile="!isTablet" @toggle="toggleSidebar" />
     <div class="flex min-w-0 flex-1 flex-col">
       <TopBar />
-      <main class="relative min-h-0 min-w-0 flex-1 max-md:pb-16">
-        <RouterView v-slot="{ Component, route }">
-          <Transition name="view">
+      <main class="flex min-h-0 min-w-0 flex-1 flex-col max-md:pb-16">
+        <WorkSubnav v-if="isWorkSection" />
+        <div class="relative min-h-0 min-w-0 flex-1">
+          <RouterView v-slot="{ Component, route }">
             <component :is="Component" :key="route.matched[1]?.path" />
-          </Transition>
-        </RouterView>
+          </RouterView>
+        </div>
       </main>
     </div>
+    <StewardDrawer />
   </div>
 </template>
-
-<style scoped>
-.view-enter-active {
-  transition:
-    opacity var(--dur-view) var(--ease-view),
-    transform var(--dur-view) var(--ease-view);
-}
-.view-enter-from {
-  opacity: 0;
-  transform: translateY(6px);
-}
-.view-leave-active {
-  transition: opacity 140ms var(--ease-out);
-  /* 离场页脱离文档流叠在原位淡出，避免交叉过渡时两页上下堆叠跳动 */
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-}
-.view-leave-to {
-  opacity: 0;
-}
-</style>

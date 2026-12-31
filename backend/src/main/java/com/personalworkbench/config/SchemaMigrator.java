@@ -46,12 +46,27 @@ public class SchemaMigrator implements CommandLineRunner {
             addColumnIfMissing("task", "parent_id", "`parent_id` BIGINT");
             addIndexIfMissing("task", "idx_task_parent",
                     "CREATE INDEX `idx_task_parent` ON `task` (`parent_id`)");
+            migrateInboxTaskColumns();
             migrateIssueAiColumns();
             migrateRequirementAiColumns();
             ensureAiTables();
+            ensureV2Tables();
+            ensureLearningPlanTables();
         } catch (Exception e) {
             log.error("SchemaMigrator 执行失败，跳过列迁移（不阻断启动）", e);
         }
+    }
+
+    /**
+     * 独立任务复用原有收件箱表：旧记录保持 scheduled_date / completed_at 为空，
+     * 仍按原语义作为未整理捕获物展示；新记录可安排日期、分类并独立完成。
+     */
+    private void migrateInboxTaskColumns() {
+        addColumnIfMissing("inbox_task", "scheduled_date", "`scheduled_date` VARCHAR(10)");
+        addColumnIfMissing("inbox_task", "category", "`category` VARCHAR(16)");
+        addColumnIfMissing("inbox_task", "completed_at", "`completed_at` DATETIME");
+        jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS `idx_inbox_task_schedule`"
+                + " ON `inbox_task` (`deleted`, `done`, `scheduled_date`, `completed_at`)");
     }
 
     /**
@@ -171,6 +186,83 @@ public class SchemaMigrator implements CommandLineRunner {
         jdbcTemplate.execute(
                 "CREATE INDEX IF NOT EXISTS `idx_issue_timeline_issue`"
                         + " ON `issue_timeline` (`issue_id`, `created_at`)");
+    }
+
+    /** V2 增量表幂等补建；不修改旧表结构，存量数据库可原地升级。 */
+    private void ensureV2Tables() {
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS `learning_track` (
+                  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+                  `name` VARCHAR(128) NOT NULL,
+                  `summary` VARCHAR(512),
+                  `task_id` INTEGER NOT NULL,
+                  `local_ref` VARCHAR(64),
+                  `next_step` VARCHAR(512),
+                  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  `deleted` TINYINT NOT NULL DEFAULT 0
+                )""");
+        jdbcTemplate.execute(
+                "CREATE INDEX IF NOT EXISTS `idx_learning_track_task` ON `learning_track` (`task_id`)");
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS `tracebot_config` (
+                  `id` INTEGER PRIMARY KEY,
+                  `entry_url` VARCHAR(512),
+                  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )""");
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS `issue_tracebot_record` (
+                  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+                  `issue_id` INTEGER NOT NULL,
+                  `idempotency_key` VARCHAR(64) NOT NULL,
+                  `summary` TEXT NOT NULL,
+                  `conclusion` TEXT NOT NULL,
+                  `session_ref` VARCHAR(512),
+                  `status_before` VARCHAR(16),
+                  `status_after` VARCHAR(16),
+                  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )""");
+        jdbcTemplate.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `uq_issue_tracebot_key`"
+                        + " ON `issue_tracebot_record` (`idempotency_key`)");
+        jdbcTemplate.execute(
+                "CREATE INDEX IF NOT EXISTS `idx_issue_tracebot_issue`"
+                        + " ON `issue_tracebot_record` (`issue_id`, `created_at`)");
+    }
+
+    /** 一句话学习计划与步骤：独立于旧 learning_track，保留旧进度数据。 */
+    private void ensureLearningPlanTables() {
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS `learning_plan` (
+                  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+                  `title` VARCHAR(120) NOT NULL,
+                  `goal` TEXT NOT NULL,
+                  `summary` VARCHAR(500),
+                  `base` VARCHAR(300),
+                  `daily_minutes` INTEGER,
+                  `model` VARCHAR(128),
+                  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  `deleted` TINYINT NOT NULL DEFAULT 0
+                )""");
+        jdbcTemplate.execute(
+                "CREATE INDEX IF NOT EXISTS `idx_learning_plan_updated`"
+                        + " ON `learning_plan` (`deleted`, `updated_at`)");
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS `learning_plan_step` (
+                  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+                  `plan_id` INTEGER NOT NULL,
+                  `sort_order` INTEGER NOT NULL,
+                  `title` VARCHAR(120) NOT NULL,
+                  `action` TEXT NOT NULL,
+                  `acceptance` TEXT NOT NULL,
+                  `completed_at` DATETIME,
+                  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )""");
+        jdbcTemplate.execute(
+                "CREATE INDEX IF NOT EXISTS `idx_learning_plan_step_plan`"
+                        + " ON `learning_plan_step` (`plan_id`, `sort_order`)");
     }
 
     private void addIndexIfMissing(String table, String index, String createDdl) {

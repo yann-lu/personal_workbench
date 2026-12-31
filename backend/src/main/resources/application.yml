@@ -39,6 +39,12 @@ mybatis-plus:
 
 workbench:
   upload-dir: ./uploads
+  learning:
+    ai:
+      base-url: ${WORKBENCH_LEARNING_AI_BASE_URL:}
+      model: ${WORKBENCH_LEARNING_AI_MODEL:opendesign/deepseek-v4.1-flash-1214}
+      api-key: ${WORKBENCH_LEARNING_AI_API_KEY:}
+      timeout-seconds: ${WORKBENCH_LEARNING_AI_TIMEOUT_SECONDS:60}
   jwt:
     # 生产环境可通过环境变量覆盖；长度需 >= 32 字节
     secret: personal-workbench-local-jwt-secret-key-please-change-0123456789

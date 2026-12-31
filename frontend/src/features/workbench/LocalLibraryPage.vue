@@ -3,6 +3,7 @@ import '@/shared/lib/md-editor-setup'
 import { MdCatalog, MdEditor } from 'md-editor-v3'
 import type { ExposeParam } from 'md-editor-v3'
 import {
+  ArrowLeft,
   FolderLock,
   FolderPlus,
   PanelLeft,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Skeleton from '@/shared/ui/Skeleton.vue'
 import EmptyState from '@/shared/ui/EmptyState.vue'
 import { useToastStore } from '@/shared/ui/toast-store'
@@ -41,6 +43,8 @@ import {
 type ViewMode = 'read' | 'edit' | 'split'
 
 const bridge = getDesktopBridge()
+const route = useRoute()
+const router = useRouter()
 const toast = useToastStore()
 const themeStore = useThemeStore()
 
@@ -62,6 +66,15 @@ const mobileTree = ref(false)
 const catalogOpen = ref(true)
 const narrow = ref(false)
 const editorRef = ref<ExposeParam>()
+const sourceBack = computed(() => {
+  const from = route.query.from
+  if (typeof from !== 'string' || !from.startsWith('/') || from.startsWith('//')) return null
+  if (from.startsWith('/issues/')) return { path: from, label: '返回问题' }
+  if (from.startsWith('/requirements')) return { path: from, label: '返回需求' }
+  if (from.startsWith('/learning')) return { path: from, label: '返回学习' }
+  if (from.startsWith('/search')) return { path: from, label: '返回搜索' }
+  return { path: from, label: '返回来源' }
+})
 
 const editorTheme = computed(() => (themeStore.mode === 'dark' ? 'dark' : 'light'))
 
@@ -293,11 +306,20 @@ watch(activeRootId, (id) => {
   if (id) void loadTree(id)
 })
 
-onMounted(() => {
+watch(
+  () => route.query.note,
+  (id, previous) => {
+    if (bridge && typeof id === 'string' && id && id !== previous) void openNote(id)
+  },
+)
+
+onMounted(async () => {
   matchNarrow()
   window.addEventListener('resize', matchNarrow)
   document.addEventListener('keydown', onKey)
-  void loadRoots()
+  await loadRoots()
+  const noteId = route.query.note
+  if (bridge && typeof noteId === 'string' && noteId) await openNote(noteId)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', matchNarrow)
@@ -309,6 +331,14 @@ onBeforeUnmount(() => {
   <div class="notes-page">
     <header class="notes-top">
       <div>
+        <button
+          v-if="sourceBack"
+          type="button"
+          class="notes-back"
+          @click="router.push(sourceBack.path)"
+        >
+          <ArrowLeft :size="14" />{{ sourceBack.label }}
+        </button>
         <h1>本地笔记</h1>
         <p>授权目录内浏览与编辑 Markdown，内容仅保存在本机。</p>
       </div>
@@ -475,6 +505,17 @@ onBeforeUnmount(() => {
 .notes-top h1 {
   font-size: 24px;
   font-weight: 700;
+}
+.notes-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 7px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.notes-back:hover {
+  color: var(--accent);
 }
 .notes-top p {
   margin-top: 4px;

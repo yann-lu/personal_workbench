@@ -117,6 +117,21 @@ public final class Requests {
     }
 
     /**
+     * 今日独立任务新建/编辑请求。标题必填；未提供日期时新建默认今天，
+     * 编辑时显式传入 null 表示放回未定日期的收件箱。
+     */
+    public record StandaloneTaskRequest(
+            @NotBlank String title,
+            String scheduledDate,
+            String category) {
+    }
+
+    /** 今日独立任务关联到已有项目的请求 */
+    public record StandaloneConvertRequest(
+            @NotNull Long projectId) {
+    }
+
+    /**
      * 任务重复规则设置请求
      *
      * @param rule 重复规则：daily=每天、weekly=每周、monthly=每月；null 或空白=清除重复

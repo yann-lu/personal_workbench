@@ -34,6 +34,14 @@ const toastStore = useToastStore()
 
 const projectId = computed(() => String(route.params.projectId))
 const taskId = computed(() => String(route.params.taskId))
+const sourceBack = computed(() => {
+  const from = route.query.from
+  if (typeof from !== 'string' || !from.startsWith('/') || from.startsWith('//')) return null
+  if (from.startsWith('/issues/')) return { path: from, label: '返回问题' }
+  if (from.startsWith('/requirements')) return { path: from, label: '返回需求' }
+  if (from.startsWith('/learning')) return { path: from, label: '返回学习' }
+  return { path: from, label: '返回来源' }
+})
 
 const task = computed(() => taskStore.getTask(taskId.value) ?? null)
 const fields = computed<Field[]>(() =>
@@ -274,6 +282,10 @@ async function confirmDelete() {
 /* ---------- close / keys ---------- */
 function close() {
   if (route.name !== 'task-detail') return
+  if (sourceBack.value) {
+    void router.push(sourceBack.value.path)
+    return
+  }
   router.back()
 }
 
@@ -339,7 +351,9 @@ const statusText = computed(() => {
       >
         <ArrowLeft :size="17" />
       </button>
-      <span class="text-[13px] text-[var(--text-muted)]">{{ task?.projectId ? '任务详情 · #' + taskId : '' }}</span>
+      <span class="text-[13px] text-[var(--text-muted)]">
+        {{ sourceBack?.label || (task?.projectId ? '任务详情 · #' + taskId : '') }}
+      </span>
       <span class="flex-1" />
       <span
         class="flex items-center gap-1.5 text-[12px]"

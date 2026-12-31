@@ -13,6 +13,10 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      '/api/steward': {
+        target: process.env.STEWARD_DEV_TARGET || 'http://127.0.0.1:19444',
+        changeOrigin: true,
+      },
       '/api': {
         target: process.env.WORKBENCH_DEV_API_TARGET || 'http://localhost:8080',
         changeOrigin: true,
@@ -20,6 +24,11 @@ export default defineConfig({
       '/uploads': {
         target: process.env.WORKBENCH_DEV_API_TARGET || 'http://localhost:8080',
         changeOrigin: true,
+      },
+      '/__tracebot': {
+        target: process.env.TRACEBOT_DEV_TARGET || 'http://127.0.0.1:8090',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/__tracebot/, '') || '/',
       },
     },
   },

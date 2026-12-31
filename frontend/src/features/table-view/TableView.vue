@@ -261,7 +261,9 @@ function groupLabel(groupKey: string | null, tasksInGroup: Task[]): string {
 /* ---------- persist config ---------- */
 async function persist(config: ViewConfig) {
   try {
+    const filtersChanged = JSON.stringify(props.config.filters) !== JSON.stringify(config.filters)
     await viewStore.saveConfig(props.view.id, config)
+    if (filtersChanged) await taskStore.loadFor(props.projectId, props.view.id)
   } catch {
     toastStore.error('视图配置保存失败')
   }

@@ -24,6 +24,13 @@ public interface TaskMapper extends BaseMapper<Task> {
     List<TodayRow> selectTodayTasks(@Param("windowStart") String windowStart, @Param("windowEnd") String windowEnd);
 
     /**
+     * 今日已完成项目任务：done_at 落在指定自然日窗口内，按项目状态字段与截止日期快照返回，
+     * 供今日页展示已完成项并支持撤销。完成态过滤由调用方依据 done_at 与状态共同确认。
+     */
+    List<TodayRow> selectCompletedTodayTasks(@Param("windowStart") String windowStart,
+                                             @Param("windowEnd") String windowEnd);
+
+    /**
      * 今日视图查询结果行（简单 POJO，仅供 selectTodayTasks 结果自动映射；
      * 列别名与属性一一对应，不是 MyBatis-Plus 实体，勿与 @TableLogic 实体混用）。
      */
